@@ -18,16 +18,17 @@ export const BOARDS = [
   { id: "week", label: "Knockouts this week", order: "desc", mode: "sum", format: "number", reset: "weekly" },
 ];
 // --- Profile stats ("Only in this game") --------------------------------------------------------------
+// Play time is left out on purpose: Bloxity counts it itself and asks games not to send it.
 export const STATS = [
   { key: "kos", label: "Knockouts", type: "number", sortOrder: 1 },
   { key: "teeth", label: "Teeth knocked out", type: "number", sortOrder: 2 },
   { key: "clears", label: "Full clears", type: "number", sortOrder: 3 },
-  { key: "play", label: "Play time", type: "seconds", sortOrder: 4 },
+  { key: "combo", label: "Best combo", type: "number", sortOrder: 4 },
 ];
 const CEIL: Record<string, number> = { number: 1e9, currency: 1e12, seconds: 31_536_000_000 };
 export function statValues(p: Profile): Record<string, number> {
   const s = p.stats;
-  const raw: Record<string, number> = { kos: s.kos, teeth: s.teeth, clears: s.clears, play: Math.floor(s.play) };
+  const raw: Record<string, number> = { kos: s.kos, teeth: s.teeth, clears: s.clears, combo: s.combo };
   return Object.fromEntries(STATS.filter((s) => Number.isFinite(raw[s.key]) && raw[s.key] >= 0 && raw[s.key] <= CEIL[s.type]).map((s) => [s.key, raw[s.key]]));
 }
 

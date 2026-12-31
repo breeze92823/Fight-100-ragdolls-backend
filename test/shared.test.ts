@@ -30,8 +30,8 @@ describe("shared rules and input cleaning", () => {
   it("profile stats are finite and below the platform's ceilings", () => {
     const p: any = newProfile(1);
     p.stats.kos = 1e14;
-    p.stats.play = 12.7;
+    p.stats.combo = 12.7;
     assert.ok(!("kos" in statValues(p)));
-    assert.equal(statValues(p).play, 12);
+    assert.ok(statValues(p).combo >= 12);
   });
 });

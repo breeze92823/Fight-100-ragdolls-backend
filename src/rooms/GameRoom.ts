@@ -17,7 +17,7 @@ interface Seat {
 }
 
 // Everything a client may ask of the stage. Anything else is ignored.
-const PLAY = ["ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run", "fin"] as const;
+const PLAY = ["ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run", "fin", "owed"] as const;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 // The outfit is drawn by the other clients: a plain key and plain ids only, never URLs.
 export function cleanLook(raw: any): { key: string; equipped: Record<string, string> | null; proportions: Record<string, number> | null } {
@@ -90,7 +90,7 @@ export class GameRoom extends Room {
       onClear: (p: any) => {
         if (p.uid) queueStats(p.uid, p.prof), void ribbonsCheck(p.uid, p.prof);
       },
-    }, { reward: rewardMul });
+    }, { reward: rewardMul, launch: () => Number(knobValues().launchPower) || 1 });
     let last = performance.now();
     let acc = 0;
     this.setSimulationInterval(() => {
@@ -230,7 +230,9 @@ export class GameRoom extends Room {
   }
 
   private async revive(client: Client, token: unknown) {
-    if (!(await this.rewardFor(client, token, "revive")) || !this.stage.revive(client.sessionId)) client.send("reviveNo", {});
+    if (!(await this.rewardFor(client, token, "revive"))) return client.send("reviveNo", {});
+    // Too late (already back on their feet): the stage keeps it for the next knockout.
+    if (!this.stage.revive(client.sessionId)) client.send("reviveNo", { owed: true });
   }
 
   // Rewarded videos: double the Cash of the finished run (once per run), or one extra spin a day.

@@ -1,0 +1,106 @@
+// Sixteen real socket clients in one room, each with a simulated ping, fighting for a while:
+//   npx tsx test/clients.mjs [seconds] [ping ms]
+// Starts its own server on port 2599 and prints its CPU, knockouts, refused hits and traffic.
+import { spawn } from 'node:child_process'
+import { Client } from '@colyseus/sdk'
+import { CLASS, MOVES, RULES_VERSION } from '../src/shared/balance.js'
+import { RESTAURANT } from '../src/shared/layout.js'
+import { Nav } from '../src/shared/nav.js'
+import { OBJ, OBJ_IDS } from '../src/shared/objects.js'
+import { readSnapshot } from '../src/shared/stage.js'
+
+const SECONDS = Number(process.argv[2]) || 40
+const PING = Number(process.argv[3]) || 150
+const srv = spawn(process.execPath, ['--import', 'tsx', 'test/serve-cpu.ts'], { env: { ...process.env, PORT: '2599' } })
+const cpu = []
+srv.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.startsWith('CPU')).forEach((l) => cpu.push(l)))
+srv.stderr.on('data', (d) => /error/i.test(String(d)) && console.log('SERVER', String(d).slice(0, 300)))
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+for (let i = 0; i < 60; i++) {
+  if (await fetch('http://localhost:2599/health').then((r) => r.ok).catch(() => false)) break
+  await sleep(250)
+}
+const nav = new Nav(RESTAURANT)
+const lag = () => PING / 2 + Math.random() * 20
+class Player {
+  constructor(i) {
+    Object.assign(this, { i, e: new Map(), o: new Map(), x: 0, z: 14, a: 0, left: 100, sent: 0, denied: 0, bytes: 0, fixes: 0, hold: 0, next: 0, others: 0, kos: 0, out: false, out_: { x: 0, z: 0 } })
+  }
+  async join() {
+    this.room = await new Client('ws://localhost:2599').joinOrCreate('game', { rules: RULES_VERSION, token: '' })
+    this.room.onMessage('*', (t, d) => {
+      this.bytes += d?.length ?? JSON.stringify(d ?? '').length
+      setTimeout(() => this.on(t, d), lag())
+    })
+  }
+  send(t, d = {}) {
+    setTimeout(() => this.room.connection.isOpen && this.room.send(t, d), lag())
+  }
+  on(t, d) {
+    if (t === 'world') {
+      Object.assign(this, { x: d.x, z: d.z, id: d.you })
+      for (const e of d.enemies) this.e.set(e.id, e)
+      for (const o of d.objs) this.o.set(o[0], o)
+    } else if (t === 's') {
+      const s = readSnapshot(new Uint8Array(d))
+      for (const q of s.e) Object.assign(this.e.get(q.id) ?? {}, q)
+      this.others = s.p.length
+    } else if (t === 'spawn') this.e.set(d.id, d)
+    else if (t === 'gone') this.e.delete(d.e)
+    else if (t === 'ko') this.e.get(d.e) && (this.e.get(d.e).st = 'ko')
+    else if (t === 'e') this.denied++
+    else if (t === 'fix') (this.fixes++, (this.x = d.x), (this.z = d.z))
+    else if (t === 'count') (this.left = d.left), this.kos++
+    else if (t === 'out') (this.out = true), setTimeout(() => this.send('back'), 5200)
+    else if (t === 'backin') (this.out = false), (this.x = d.x), (this.z = d.z)
+    else if (t === 'break' && d.by === this.id) this.hold = 0
+    else if (t === 'phold' && d.id === this.id) this.hold = d.o > 0 ? OBJ_IDS[d.t] ?? 0 : 0
+  }
+  tick(dt, now) {
+    if (this.out || !this.id) return
+    let best = null
+    let bd = 1e9
+    for (const e of this.e.values()) {
+      if (e.st === 'ko' || e.boss === 'manager') continue
+      const d = Math.hypot(e.x - this.x, e.z - this.z)
+      if (d < bd) (bd = d), (best = e)
+    }
+    if (!best) return
+    let dx = best.x - this.x
+    let dz = best.z - this.z
+    this.a = Math.atan2(dx, dz)
+    if (bd > 1.5) {
+      if (nav.ray(this.x, this.z, best.x, best.z) < 0.98) nav.dir(nav.to(best.x, best.z), this.x, this.z, this.out_), (dx = this.out_.x), (dz = this.out_.z)
+      const l = Math.hypot(dx, dz) || 1
+      const s = Math.min(bd - 1.2, 5 * dt)
+      this.x += (dx / l) * s
+      this.z += (dz / l) * s
+    }
+    this.send('pose', { x: this.x, y: 0, z: this.z, a: this.a, p: 0, f: 0 })
+    if (bd < 2 && now > this.next) {
+      const o = this.hold && OBJ[this.hold]
+      this.next = now + (o ? CLASS[o.cls].time : MOVES.jab.time) * 1050
+      this.sent++
+      this.send('hit', { k: o ? 'w' : 'f', mv: 'jab', e: best.id, part: ['head', 'body', 'armL'][this.sent % 3], dx, dz })
+      if (!o && this.sent % 9 === 0) for (const q of this.o.values()) if (Math.hypot(q[3] - this.x, q[5] - this.z) < 2.4) return this.send('grab', { o: q[0] })
+    }
+  }
+}
+const P = Array.from({ length: 16 }, (_, i) => new Player(i))
+for (const p of P) await p.join()
+const rooms = new Set(P.map((p) => p.room.roomId))
+const t0 = Date.now()
+let last = t0
+await new Promise((r) => {
+  const id = setInterval(() => {
+    const now = Date.now()
+    for (const p of P) p.tick((now - last) / 1000, now)
+    last = now
+    if (now - t0 > SECONDS * 1000) clearInterval(id), r()
+  }, 66)
+})
+const sum = (k) => P.reduce((n, p) => n + p[k], 0)
+console.log(JSON.stringify({ rooms: rooms.size, seesOthers: Math.min(...P.map((p) => p.others)), ping: PING, hits: sum('sent'), denied: sum('denied'), corrections: sum('fixes'), knockoutsCounted: sum('kos'), left: P.map((p) => p.left).join(' '), kBps: +(sum('bytes') / 16 / SECONDS / 1024).toFixed(1) }))
+console.log(cpu.slice(1).join('\n'))
+srv.kill()
+process.exit(0)

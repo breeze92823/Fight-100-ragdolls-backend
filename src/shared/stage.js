@@ -47,6 +47,7 @@ export class Stage {
     this.event = null
     this.eventT = 150
     this.reward = opts.reward ?? (() => 1) // event multiplier
+    this.launch = opts.launch ?? (() => 1) // event knob: how far a hit sends them
     this.now = opts.now ?? (() => Date.now())
     this.free = !!opts.free // practice room: no count, everybody returns
     this.brain = new Brain(this)
@@ -88,7 +89,7 @@ export class Stage {
     return p
   }
   pInfo(p) {
-    return { id: p.id, n: p.n, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: p.own ? -1 : p.hold, weapon: p.prof.weapon, eq: p.prof.eq, st: p.st, left: left(p.prof) }
+    return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: p.own ? -1 : p.hold, weapon: p.prof.weapon, eq: p.prof.eq, st: p.st, left: left(p.prof) }
   }
   eInfo(e) {
     return { id: e.id, role: e.role, seed: e.seed, boss: e.boss, name: e.name, hp: r2(e.hp), hpMax: r2(e.hpMax), segs: e.segs, inj: e.inj, teeth: e.teeth, hits: e.hits, x: r2(e.x), z: r2(e.z), y: r2(e.y), a: r2(e.a), st: e.st, hold: e.hold, act: e.st === 'calm' ? e.act : '', seat: e.st === 'calm' ? e.seat : 0, guard: e.guard, wear: e.wear, fresh: e.fresh ? 1 : 0, add: e.add ? 1 : 0, scale: e.scale, decoy: e.decoy ? 1 : 0 }
@@ -340,7 +341,7 @@ export class Stage {
     }
   }
   landing(e, dx, dz, force) {
-    const want = clamp(force * 0.42, 0.5, 5.5)
+    const want = clamp(force * 0.42, 0.5, 5.5) * this.launch()
     const free = this.nav.ray(e.x, e.z, e.x + dx * want, e.z + dz * want)
     const d = Math.max(0.2, want * free - 0.25)
     return [r2(e.x + dx * d), r2(e.z + dz * d)]
@@ -1120,7 +1121,7 @@ export class Stage {
     this.dropHeld(p)
     this.release(p)
     p.outBy = e?.name || (e ? 'a ragdoll' : 'the floor')
-    this.to(p, 'out', { by: p.outBy, wait: PLAYER.outTime })
+    this.to(p, 'out', { by: p.outBy, wait: PLAYER.outTime, owed: p.owed ? 1 : 0 })
     this.all('pout', { id: p.id, on: 1 }, p.id)
     // Hurt enemies recover a little while the player walks back.
     for (const q of this.enemies.values()) {
@@ -1142,10 +1143,17 @@ export class Stage {
   // A verified revive video: back on the spot.
   revive(id) {
     const p = this.players.get(id)
-    if (!p || p.st !== 'out') return false
+    if (!p) return false
+    if (p.st !== 'out') {
+      p.owed = true // the video counted, but too late: kept for the next knockout
+      return false
+    }
     this.standUp(p, p.x, p.z, PLAYER.hp * 0.75)
     this.blast(p, p.x, p.z, 3.4, 14, 8)
     return true
+  }
+  m_owed(p) {
+    if (p.owed && p.st === 'out' && this.t - p.outT > PLAYER.outTime - 0.6) (p.owed = false), this.revive(p.id)
   }
   standUp(p, x, z, hp) {
     Object.assign(p, { st: 'play', hp, x, z, y: 0, safe: this.t + PLAYER.safe, first: true })
