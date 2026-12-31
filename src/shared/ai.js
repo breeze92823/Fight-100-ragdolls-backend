@@ -16,12 +16,14 @@ const NEAR_WEAPONS = { waitress: ['tray', 'plate'], chef: ['pan', 'rollingpin'],
 export const EVENTS = [
   { id: 'lightsout', name: 'LIGHTS OUT!', time: 22 }, { id: 'birthday', name: 'BIRTHDAY SONG!', time: 20 }, { id: 'foodfight', name: 'FOOD FIGHT!', time: 26 },
   { id: 'rush', name: 'RUSH HOUR!', time: 24 }, { id: 'fire', name: 'KITCHEN FIRE!', time: 24 }, { id: 'inspector', name: 'HEALTH INSPECTOR!', time: 30 },
+  { id: 'powercut', name: 'POWER CUT!', time: 18 }, { id: 'burst', name: 'BURST MAIN!', time: 24 }, { id: 'heatwave', name: 'HEATWAVE!', time: 24 }, { id: 'breakdown', name: 'FREEZER BREAKDOWN!', time: 24 },
 ]
 
 export class Brain {
   constructor(S) {
     this.S = S
     this.out = { x: 0, z: 0 }
+    this.push = { x: 0, z: 0 }
     this.flowT = new Map() // player id -> { field, t }
   }
 
@@ -62,6 +64,7 @@ export class Brain {
   }
   interrupt(e, time) {
     if (e.st === 'down' || e.st === 'ko') return
+    if (e.st === 'trap') return
     this.free(e)
     e.st = 'stagger'
     e.until = this.S.t + time
@@ -98,6 +101,12 @@ export class Brain {
       const d = Math.hypot(x, z)
       if (d < 1 && p.st === 'play') (px += (x / (d || 1)) * (1 - d) * 5), (pz += (z / (d || 1)) * (1 - d) * 5)
     }
+    const push = this.push
+    push.x = push.z = 0
+    S.traps.steer(e, push)
+    px += push.x
+    pz += push.z
+    speed *= S.traps.pace(e)
     const hurtLeg = (e.inj & INJ.legL ? 1 : 0) + (e.inj & INJ.legR ? 1 : 0) + (e.inj & (INJ.noLegL | INJ.noLegR) ? 2 : 0)
     speed *= [1, 0.8, 0.65, 0.55, 0.5][hurtLeg]
     if (e.frozen > S.t) speed = 0
@@ -136,6 +145,7 @@ export class Brain {
     if (d < 0.35) return true
     if (d < 1.2 && S.nav.ray(e.x, e.z, x, z) >= 1) return this.move(e, (x - e.x) / d, (z - e.z) / d, Math.min(speed, d * 3), dt), false
     const cells = S.nav.dir(S.nav.to(x, z), e.x, e.z, this.out)
+    if (cells >= 65535) return !S.traps.stuck(e) // a shut door is in the way
     if (cells <= 1) return true // as close as the furniture allows
     this.move(e, this.out.x, this.out.z, speed, dt)
     return false
@@ -149,13 +159,13 @@ export class Brain {
   }
 
   // --- Reactions -------------------------------------------------------------------------------------------------
-  onHit(e, p, r, was) {
+  onHit(e, p, r, was, hit = {}) {
     const S = this.S
     if (e.boss) {
       if (r.force > 6 && was !== 'wind' && was !== 'dash') this.interrupt(e, 0.3)
       return this.anger(e, p)
     }
-    if (was === 'held' || was === 'down' || was === 'getup' || was === 'stun') return
+    if (was === 'held' || was === 'down' || was === 'getup' || was === 'stun' || was === 'trap') return
     this.rise(e)
     this.free(e)
     e.guard = false
@@ -164,7 +174,8 @@ export class Brain {
     // After a few quick hits in a row the experienced ones cover up for a moment.
     e.row = S.t - (e.rowT ?? -9) < 1.4 ? (e.row ?? 0) + 1 : 1
     e.rowT = S.t
-    if (e.row >= 4 && p && left(p.prof) < 90 && !(e.inj & (INJ.noArmL | INJ.noArmR)) && e.mood > 0.3) (e.row = 0), (e.guardT = S.t + 1.3 + e.mood)
+    // They cover up sooner against a weapon that has beaten many of them.
+    if (e.row >= 4 - Math.round(5 * S.traps.chance('w:' + (hit.o ?? 'fists'))) && p && left(p.prof) < 90 && !(e.inj & (INJ.noArmL | INJ.noArmR)) && e.mood > 0.3) (e.row = 0), (e.guardT = S.t + 1.3 + e.mood)
     // Shoved back a little.
     e.vx = r.dx ?? 0
     const l = S.landing(e, Math.sin(e.a + Math.PI), Math.cos(e.a + Math.PI), 0)
@@ -228,7 +239,7 @@ export class Brain {
     e.tgt = ''
     e.anger = 0
     e.beg = false
-    if (e.boss || e.st === 'ko' || e.st === 'down' || e.st === 'held') return
+    if (e.boss || e.st === 'ko' || e.st === 'down' || e.st === 'held' || e.st === 'trap') return
     e.st = 'walk'
   }
   blocked(e, p) {
@@ -247,6 +258,7 @@ export class Brain {
       if (e.st === 'ko') return
     }
     if (e.wear && T > e.wearT) (e.wear = ''), S.all('status', { e: e.id, k: '', wear: '' })
+    if (e.frozen && T > e.frozen) e.frozen = 0 // or every later hit would count as one on ice
     if (e.immune) return this.managerIdle(e, dt)
     if (e.decoy) return e.until < T ? this.popDecoy(e, null) : this.wander(e, dt)
     switch (e.st) {
@@ -309,6 +321,13 @@ export class Brain {
         return
       case 'stun': return this.stunned(e, dt)
       case 'held': return
+      case 'trap': return S.traps.holdTick(e, dt)
+      case 'bang': return S.traps.bang(e, dt)
+      case 'errand': return S.traps.errandTick(e, dt)
+      case 'dodge':
+        this.stand(e, dt)
+        if (T > e.until) e.st = e.anger ? 'chase' : 'walk'
+        return
       case 'wind': return this.wind(e, dt)
       case 'dash': return this.dash(e, dt)
       case 'rest':
@@ -399,10 +418,10 @@ export class Brain {
       return
     }
     if (e.frozen > T || e.shock > T) return void (e.vx = e.vz = 0)
-    if (e.burn > T || e.blind > T) {
+    if (e.burn > T || e.scald > T || e.blind > T) {
       if (T > (e.stumT ?? 0)) (e.stumT = T + 0.4 + S.r() * 0.6), (e.stumA = S.r() * TAU)
       this.rise(e)
-      this.move(e, Math.sin(e.stumA), Math.cos(e.stumA), e.burn > T ? 4 : 1.1, dt)
+      this.move(e, Math.sin(e.stumA), Math.cos(e.stumA), e.burn > T || e.scald > T ? 4 : 1.1, dt)
       // Blind punches hit whoever stands there.
       if (e.blind > T && S.r() < 0.015) for (const q of S.enemies.values()) if (q !== e && !q.boss && q.st !== 'ko' && q.st !== 'down' && Math.hypot(q.x - e.x, q.z - e.z) < 1.1) return void S.strike(S.players.get(e.last) ?? null, q, { k: 'x', part: 'head', dmg: 8, force: 2, dx: q.x - e.x, dz: q.z - e.z, chain: true })
     } else this.stand(e, dt)
@@ -441,13 +460,13 @@ export class Brain {
       if (mv) return this.begin(e, p, mv)
       if (sight && d < 1.5) return this.faceTo(e, p.x, p.z, dt), this.stand(e, dt)
       if (sight) return void this.move(e, dx / d, dz / d, ENEMY.speed * (d > 4 ? 1.15 : 0.9), dt)
-      S.nav.dir(this.chaseField(p), e.x, e.z, this.out)
+      if (S.nav.dir(this.chaseField(p), e.x, e.z, this.out) >= 65535 && S.traps.stuck(e)) return
       return void this.move(e, this.out.x, this.out.z, ENEMY.speed * 1.1, dt)
     }
     // Waiting for a turn: circle, taunt.
     if (d > 4.4 || !sight) {
       e.st = 'chase'
-      S.nav.dir(this.chaseField(p), e.x, e.z, this.out)
+      if (S.nav.dir(this.chaseField(p), e.x, e.z, this.out) >= 65535 && S.traps.stuck(e)) return
       return void this.move(e, this.out.x, this.out.z, ENEMY.speed, dt)
     }
     e.st = 'circle'
@@ -702,7 +721,7 @@ export class Brain {
       return
     }
     if (sight) this.move(e, (p.x - e.x) / d, (p.z - e.z) / d, speed, dt)
-    else S.nav.dir(this.chaseField(p), e.x, e.z, this.out), this.move(e, this.out.x, this.out.z, speed, dt)
+    else if (S.nav.dir(this.chaseField(p), e.x, e.z, this.out) < 65535 || !S.traps.stuck(e)) this.move(e, this.out.x, this.out.z, speed, dt)
   }
   bossFire(e, p) {
     const S = this.S
@@ -786,6 +805,7 @@ export class Brain {
       S.event.e = e.id
     }
     if (v.id === 'rush') S.spawnT = 0
+    S.traps.event(v.id, v.time)
   }
   eventTick(dt) {
     const S = this.S

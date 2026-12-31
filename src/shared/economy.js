@@ -7,6 +7,7 @@ import { MAPS } from './maps.js'
 import { eventNow, PACKS } from './offers.js'
 import { OBJ, PLACEABLE, SETS, setItems } from './objects.js'
 import { hash01 } from './rng.js'
+import { COMBOS, TACTICS, UPGRADES } from './trapdata.js'
 
 export const DAY = 86_400_000
 export const BOSS_COUNT = 10
@@ -64,11 +65,17 @@ export const CHALLENGES = [
   { id: 'store5', text: '5 knockouts with storeroom items', ev: 'koSet:store', n: 5, cash: 110 },
   { id: 'kinds8', text: 'Hit with 8 different objects', ev: 'kind', n: 8, cash: 110 },
   { id: 'huge5', text: '5 knockouts with huge things', ev: 'cls:huge', n: 5, cash: 110 },
+  { id: 'slam5', text: 'Slam 5 ragdolls with doors', ev: 'trap:slam', n: 5, cash: 110 },
+  { id: 'pin4', text: 'Pin 4 ragdolls under heavy things', ev: 'trap:pin', n: 4, cash: 120 },
+  { id: 'freeze3', text: 'Freeze 3 at once in the freezer', ev: 'freeze3', n: 1, cash: 150 },
+  { id: 'hot6', text: 'Splash 6 ragdolls with hot water or oil', ev: 'trap:hot', n: 6, cash: 120 },
+  { id: 'combo5', text: 'Make 5 trap combos', ev: 'combo', n: 5, cash: 130 },
+  { id: 'machine5', text: 'Hit 5 ragdolls with machines', ev: 'trap:machine', n: 5, cash: 120 },
 ]
 const DAILY_POOL = [
   { ev: 'ko', n: 60, text: 'Knock out 60 ragdolls', cash: 320 }, { ev: 'teeth', n: 80, text: 'Knock out 80 teeth', cash: 320 }, { ev: 'throwKo', n: 20, text: '20 knockouts by throwing', cash: 360 },
   { ev: 'boss', n: 3, text: 'Beat 3 bosses', cash: 420 }, { ev: 'perfect', n: 15, text: '15 perfect blocks', cash: 360 }, { ev: 'multi', n: 15, text: 'Hit 3 or more at once, 15 times', cash: 360 },
-  { ev: 'kind', n: 25, text: 'Hit with 25 different objects', cash: 380 }, { ev: 'limb', n: 12, text: 'Pop off 12 parts', cash: 320 },
+  { ev: 'kind', n: 25, text: 'Hit with 25 different objects', cash: 380 }, { ev: 'trap', n: 20, text: 'Catch 20 ragdolls in traps', cash: 380 }, { ev: 'combo', n: 8, text: 'Make 8 trap combos', cash: 380 }, { ev: 'trap:freezer', n: 8, text: 'Freeze 8 ragdolls', cash: 360 }, { ev: 'limb', n: 12, text: 'Pop off 12 parts', cash: 320 },
 ]
 export const dailyChallenges = (day) => [0, 1, 2].map((i) => DAILY_POOL[(Math.floor(hash01(day, i, 1) * 3) + i * 3) % DAILY_POOL.length])
 
@@ -89,6 +96,7 @@ export function newProfile(now = Date.now()) {
     book: {}, sets: [], chal: { i: 0, n: 0, kinds: [] }, day: { d: 0, n: [0, 0, 0], done: [0, 0, 0], kinds: [] }, daily: { day: 0, last: -1 }, spin: { free: 1, d: -1, extra: 0 },
     gift: { t: 0, n: 0 }, stats: { kos: 0, teeth: 0, clears: 0, bosses: 0, play: 0, outs: 0, combo: 0, far: 0, multi: 0, fastest: 0, fanKos: 0, nightClears: 0, strike: 0, week: 0 },
     video: {}, boost: 0, seen: now, tut: 0,
+    recipes: {}, mast: {}, ups: [], // combos found, traps practised, trap upgrades bought
   }
 }
 // Whatever the database holds becomes a valid profile: unknown ids and wild numbers are dropped.
@@ -134,6 +142,8 @@ export function readProfile(raw, now = Date.now()) {
   p.boost = num(raw.boost, 0, 86400)
   p.seen = num(raw.seen, now, 1e15)
   p.tut = num(raw.tut, 0, 99)
+  for (const [k, ids] of [['recipes', COMBOS], ['mast', TACTICS]]) for (const id in ids) if (num(raw[k]?.[id]) >= 1) p[k][id] = Math.floor(num(raw[k][id], 0, 1e6))
+  if (Array.isArray(raw.ups)) p.ups = Object.keys(UPGRADES).filter((id) => raw.ups.includes(id))
   return p
 }
 export const hasProgress = (p) => p.earned > 0 || p.stats.kos > 0 || p.stats.play > 600
@@ -250,6 +260,14 @@ export function act(p, m, now = Date.now(), rnd = Math.random) {
         if (!no) p.knuckles = true
         return no
       }
+    case 'upgrade': {
+      const u = Object.hasOwn(UPGRADES, m.id) && UPGRADES[m.id]
+      if (!u) return 'unknown'
+      if (p.ups.includes(m.id)) return 'owned'
+      const no = pay(u.price)
+      if (!no) p.ups.push(m.id)
+      return no
+    }
     case 'cosmetic': {
       const c = COSMETICS[m.kind]?.[m.id]
       if (!c) return 'unknown'

@@ -92,6 +92,7 @@ export function resolveHit(e, hit) {
   const resist = e.boss ? 99 : 1 + 0.25 * (e.segs - 1)
   if (!down && !floor && force >= KD_FORCE * resist && !blocked) down = true
   if (e.boss && !ko && !seg) down = false
+  if (e.st === 'trap' && !ko) down = false // held by a trap: nobody falls out of it
 
   // Teeth
   let teeth = e.teeth

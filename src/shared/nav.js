@@ -43,6 +43,21 @@ export class Nav {
       }
     }
   }
+  // Doors: the floor cells of a doorway, and closing or opening them. Every fight has its own Nav.
+  doorCells(d) {
+    const [x0, z0, x1, z1] = d.axis === 'x' ? [d.a, d.at - 0.12, d.b, d.at + 0.12] : [d.at - 0.12, d.a, d.at + 0.12, d.b]
+    const out = []
+    for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) {
+      const x = this.cx(i)
+      const z = this.cz(j)
+      if (x >= x0 - 0.16 && x <= x1 + 0.16 && z >= z0 - 0.16 && z <= z1 + 0.16 && !this.solid[j * this.w + i]) out.push(j * this.w + i)
+    }
+    return out
+  }
+  setCells(cells, closed) {
+    for (const c of cells) this.solid[c] = closed ? 1 : 0
+    this.fields.clear()
+  }
   free(x, z) {
     const c = this.at(x, z)
     return c >= 0 && !this.solid[c]

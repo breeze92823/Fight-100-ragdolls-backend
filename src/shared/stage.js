@@ -3,7 +3,7 @@
 //
 // In:  message(playerId, type, data)   intentions and hit reports, all checked here
 // Out: io.send(playerId, type, data)   events and snapshots; io.save(playerId) = profile changed
-import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
+import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, teamCash, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
 import { cashBonus, maxHp, powerBonus, XP } from './classes.js'
 import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, newRun, NORMALS, progress, reward, runKey, unlocked } from './economy.js'
@@ -13,9 +13,10 @@ import { hash01 } from './rng.js'
 import { lineCount, SPEECH } from './speech.js'
 import { BOSSES } from './bosses.js'
 import { Brain } from './ai.js'
+import { Traps } from './traps.js'
 import { clamp, num, Place, r2, writePlayer } from './place.js'
 
-export const STATES = ['calm', 'walk', 'shock', 'flee', 'chase', 'circle', 'seek', 'wind', 'dash', 'rest', 'stagger', 'down', 'getup', 'dazed', 'held', 'stun', 'ko', 'enter', 'dummy']
+export const STATES = ['calm', 'walk', 'shock', 'flee', 'chase', 'circle', 'seek', 'wind', 'dash', 'rest', 'stagger', 'down', 'getup', 'dazed', 'held', 'stun', 'ko', 'enter', 'dummy', 'trap', 'bang', 'errand', 'dodge']
 export const STATE_I = Object.fromEntries(STATES.map((s, i) => [s, i]))
 const PI2 = Math.PI * 2
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
@@ -40,7 +41,7 @@ export class Stage extends Place {
     this.spawnT = 0
     this.map = 'restaurant'
     this.lv = 0 // level of difficulty
-    this.team = { normals: NORMALS, boss: 0, time: 0, done: 0 } // the 100 everybody here shares
+    this.team = { normals: NORMALS, boss: 0, time: 0, crowd: 0, done: 0 } // the 100 everybody here shares; crowd = seconds x players
     this.past = new Map() // id and account -> run of somebody who left: goes on if they come back
     this.event = null
     this.eventT = 150
@@ -49,6 +50,7 @@ export class Stage extends Place {
     this.free = !!opts.free // practice room: no count, everybody returns
     this.brain = new Brain(this)
     this.dir = { x: 0, z: 0 }
+    this.traps = new Traps(this)
     for (const p of layout.places) this.placeObj(p)
     this.fill(true)
     if (layout.id === 'restaurant') this.spawnManager()
@@ -106,7 +108,7 @@ export class Stage extends Place {
     return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: p.own ? -1 : p.hold, weapon: p.prof.weapon, eq: lookOf(p.prof), st: p.st, left: left(p.prof) }
   }
   eInfo(e) {
-    return { id: e.id, role: e.role, seed: e.seed, boss: e.boss, name: e.name, hp: r2(e.hp), hpMax: r2(e.hpMax), segs: e.segs, inj: e.inj, teeth: e.teeth, hits: e.hits, x: r2(e.x), z: r2(e.z), y: r2(e.y), a: r2(e.a), st: e.st, hold: e.hold, act: e.st === 'calm' ? e.act : '', seat: e.st === 'calm' ? e.seat : 0, guard: e.guard, wear: e.wear, fresh: e.fresh ? 1 : 0, add: e.add ? 1 : 0, scale: e.scale, decoy: e.decoy ? 1 : 0 }
+    return { id: e.id, role: e.role, seed: e.seed, boss: e.boss, name: e.name, hp: r2(e.hp), hpMax: r2(e.hpMax), segs: e.segs, inj: e.inj, teeth: e.teeth, hits: e.hits, x: r2(e.x), z: r2(e.z), y: r2(e.y), a: r2(e.a), st: e.st, hold: e.hold, act: e.st === 'calm' ? e.act : '', seat: e.st === 'calm' ? e.seat : 0, guard: e.guard, wear: e.wear, fresh: e.fresh ? 1 : 0, add: e.add ? 1 : 0, scale: e.scale, decoy: e.decoy ? 1 : 0, sp: e.sp ?? '' }
   }
   oInfo(o) {
     return [o.id, OBJ[o.t].i, STO[o.st] ?? 0, r2(o.x), r2(o.y), r2(o.z), r2(o.r)]
@@ -119,7 +121,7 @@ export class Stage extends Place {
       players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pInfo(q)),
       enemies: [...this.enemies.values()].filter((e) => e.st !== 'ko').map((e) => this.eInfo(e)),
       objs: [...this.objs.values()].filter((o) => o.st !== 'gone').map((o) => this.oInfo(o)),
-      food: this.food.map((f) => (f.back > this.t ? 0 : 1)), zones: this.zones.map((z) => this.zInfo(z)), event: this.event?.id ?? '',
+      food: this.food.map((f) => (f.back > this.t ? 0 : 1)), zones: this.zones.map((z) => this.zInfo(z)), event: this.event?.id ?? '', traps: this.traps.on ? this.traps.info() : null,
     })
     this.sendProfile(p)
   }
@@ -169,6 +171,9 @@ export class Stage extends Place {
     return this.playable(p) && this.t > p.safe
   }
 
+  m_operate(p, m) {
+    this.traps.operate(p, m)
+  }
   m_block(p, m) {
     const on = m.on === true
     if (on && !p.block) p.blockAt = this.t
@@ -201,6 +206,7 @@ export class Stage extends Place {
     } else if (m.k === 'w') {
       const t = p.holdE ? 'ragdoll' : p.own ? p.prof.weapon : this.objs.get(p.hold)?.t
       o = OBJ[t]
+      if (this.objs.get(p.hold)?.fill) return this.deny(p, e) // a full pot is poured, not swung
       if (!o || d > CLASS[o.cls].reach + o.size[1] * 0.25 + lag + (o.grip === 'gun' ? 5 : 0)) return this.deny(p, e)
       const c = CLASS[o.cls]
       const gun = o.grip === 'gun'
@@ -291,9 +297,11 @@ export class Stage extends Place {
     if (r.pop) this.popPart(e, r.pop, hit)
     if (r.st) this.status(e, r.st[0], r.st[1], p, hit.o)
     if (hit.o && hit.k !== 'x') this.special(p, e, hit)
+    if (e.gold > this.t && hit.k !== 'x') this.all('crunch', { e: e.id })
+    if (e.solid > this.t) this.traps.shatter(p, e, hit)
     if (r.ko) this.knockout(e, p, hit)
     else if (r.down) this.knockdown(e, land)
-    else this.brain.onHit(e, p, r, was)
+    else this.brain.onHit(e, p, r, was, hit)
     if (r.down && !r.ko) this.brain.anger(e, p)
     this.brain.alarm(e, p)
     if (r.down && r.force > 5) this.domino(e, p, land, hit)
@@ -317,6 +325,7 @@ export class Stage extends Place {
     return [r2(e.x + dx * d), r2(e.z + dz * d)]
   }
   knockdown(e, land, time = ENEMY.downTime) {
+    if (e.st === 'trap') return
     if (e.st === 'held') this.letGo(e)
     this.dropEnemyObj(e)
     this.brain.free(e)
@@ -338,7 +347,7 @@ export class Stage extends Place {
     if (hit.k === 'x' && hit.chain) return
     let n = 0
     for (const q of this.enemies.values()) {
-      if (q === e || q.boss || q.immune || q.decoy || q.st === 'ko' || q.st === 'down' || q.st === 'held') continue
+      if (q === e || q.boss || q.immune || q.decoy || q.st === 'ko' || q.st === 'down' || q.st === 'held' || q.st === 'trap') continue
       const d = segDist(q.x, q.z, e.x - hit.dx * 2, e.z - hit.dz * 2, land?.[0] ?? e.x, land?.[1] ?? e.z)
       if (d > 0.75) continue
       this.later(0.12 + n * 0.05, () => this.enemies.has(q.id) && q.st !== 'ko' && this.strike(p, q, { k: 'x', part: 'body', dmg: 9, force: 8, dx: hit.dx, dz: hit.dz, chain: true }))
@@ -350,22 +359,24 @@ export class Stage extends Place {
     const until = this.t + time
     if (kind === 'frozen') e.frozen = until
     if (kind === 'burn') (e.burn = until), (e.burnBy = p?.id ?? '')
-    if (kind === 'blind' || kind === 'dizzy' || kind === 'shock') e[kind] = until
+    if (kind === 'blind' || kind === 'dizzy' || kind === 'shock' || kind === 'scald') e[kind] = until
     const fx = o ? EFFECTS[OBJ[o].fx] : null
     if (fx?.wear && !e.boss) (e.wear = o), (e.wearT = until)
     this.all('status', { e: e.id, k: kind, t: r2(time), o: o ?? '', wear: e.wear || '' })
     if (kind === 'burn' && !e.boss) this.say(e, 'burn', 0.5)
     if (kind === 'blind') this.say(e, 'blind', 0.5)
+    if (kind === 'scald' && !e.boss) this.say(e, 'scald', 0.6)
     if (kind === 'frozen') this.say(e, 'frozen', 0.5)
-    if (e.st !== 'down' && e.st !== 'held' && e.st !== 'ko' && !e.boss) (e.st = 'stun'), (e.until = until), this.brain.free(e)
+    if (e.st !== 'down' && e.st !== 'held' && e.st !== 'ko' && e.st !== 'trap' && !e.boss) (e.st = 'stun'), (e.until = until), this.brain.free(e)
     else if (e.boss && kind !== 'burn') this.brain.interrupt(e, Math.min(1.6, time))
-    if (kind === 'shock') this.shockWater(e.x, e.z, p)
+    if (kind === 'shock') this.shockWater(e.x, e.z, p), p && this.traps.sparked(p, e)
+    if (kind === 'burn') this.traps.ignite(e.x, e.z, 0.4, p)
   }
   // Knives, bottles, bags and boxes with something inside.
   special(p, e, hit) {
     const fx = EFFECTS[OBJ[hit.o].fx]
     if (!fx) return
-    if (fx.zone && !fx.onBreak) this.zone(fx.zone[0], e.x, e.z, fx.zone[1], fx.zone[2], p)
+    if (fx.zone && !fx.onBreak) this.zone(fx.zone[0], e.x, e.z, fx.zone[1], fx.zone[2], p, OBJ[hit.o].fx === 'oil' ? { oil: 1 } : OBJ[hit.o].fx === 'flour' ? { flour: 1 } : {})
     if (fx.shock) this.shockWater(e.x, e.z, p)
     if (fx.aoe && !fx.onBreak && !fx.onLoose && (!fx.onThrow || hit.k === 't') && (hit.o !== 'hammer' || hit.hard)) this.blast(p, e.x, e.z, ...fx.aoe, e, hit.o)
     if (fx.surprise) this.surprise(p, e.x, e.z)
@@ -390,15 +401,22 @@ export class Stage extends Place {
     }
     return n
   }
-  zone(k, x, z, r, time, p) {
-    const o = { id: this.nextZ++, k, x: r2(x), z: r2(z), r, until: this.t + time, by: p?.id ?? '' }
+  // more: oil (burns), flour (explodes), ice, gen (how often this fire has spread)
+  zone(k, x, z, r, time, p, more = {}) {
+    if (this.traps.twist.id === 'slippery' && k !== 'fire' && k !== 'gas' && !more.flood) (r *= 1.2), (time *= 1.4)
+    const o = { id: this.nextZ++, k, x: r2(x), z: r2(z), r: r2(r), until: this.t + time, by: p?.id ?? '', ...more }
     this.zones.push(o)
     if (this.zones.length > 24) this.zones.shift()
     this.all('zone', this.zInfo(o))
+    this.traps.onZone(o)
     return o
   }
+  dropZone(z, k = '') {
+    this.zones = this.zones.filter((q) => q !== z)
+    this.all('zoneoff', { id: z.id, k })
+  }
   zInfo(z) {
-    return { id: z.id, k: z.k, x: z.x, z: z.z, r: z.r, t: r2(z.until - this.t) }
+    return { id: z.id, k: z.k, x: z.x, z: z.z, r: z.r, t: r2(z.until - this.t), oil: z.oil ?? 0 }
   }
   // A spark in or beside standing water shocks everybody in it.
   shockWater(x, z, p) {
@@ -406,7 +424,10 @@ export class Stage extends Place {
       if (w.k !== 'water' || Math.hypot(w.x - x, w.z - z) > w.r + 0.8 || (w.shockT ?? -9) > this.t - 1.2) continue
       w.shockT = this.t
       this.all('shock', { id: w.id })
-      for (const e of [...this.enemies.values()]) if (e.st !== 'ko' && Math.hypot(e.x - w.x, e.z - w.z) < w.r) this.strike(p, e, { k: 'x', part: 'body', dmg: e.boss ? 90 : 34, force: 3, dx: 0.01, dz: 0.01, chain: true }), this.status(e, 'shock', 2.4, null, '')
+      let n = 0
+      const zap = this.traps.power(p, 'zap')
+      for (const e of [...this.enemies.values()]) if (e.st !== 'ko' && !e.immune && Math.hypot(e.x - w.x, e.z - w.z) < w.r) n++, p && (p.how = 'trap:zap'), this.strike(p, e, { k: 'x', part: 'body', dmg: (e.boss ? 90 : 34) * zap, force: 3, dx: 0.01, dz: 0.01, chain: true }), e.st !== 'ko' && this.status(e, 'shock', 2.4, null, '')
+      if (n) this.traps.combo(p, 'shocking', w.x, w.z), this.traps.used(p, 'zap', n)
       for (const q of this.players.values()) if (q !== p && Math.hypot(q.x - w.x, q.z - w.z) < w.r) this.hurt(q, 12, null, 'shock', 0, 0)
     }
   }
@@ -419,6 +440,7 @@ export class Stage extends Place {
   // --- Knockouts, count, Cash --------------------------------------------------------------------------------------------
   knockout(e, p, hit) {
     if (e.st === 'ko') return
+    this.traps.knockedOut(e)
     if (e.st === 'held') this.letGo(e)
     this.dropEnemyObj(e)
     this.brain.free(e)
@@ -459,10 +481,12 @@ export class Stage extends Place {
     if (counts) run.kos++
     p.streak++
     p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perKo * powerBonus(p.prof))
-    let cash = e.boss ? CASH.boss + 12 * Math.max(0, e.bossN) : counts ? CASH.ko : 6
+    const more = mine ? this.traps.variety(p, hit) : 0
+    let cash = more + (e.boss ? CASH.boss + 12 * Math.max(0, e.bossN) : counts ? CASH.ko : 6)
     if (e.boss) P.stats.bosses++, this.goal(p, 'boss')
     this.goal(p, 'ko')
     const o = mine && hit.k !== 'x' ? hit.o : ''
+    if (mine && hit.k !== 'x') this.traps.mem['w:' + (o || 'fists')] = Math.min(1, (this.traps.mem['w:' + (o || 'fists')] ?? 0) + 0.1)
     if (o) {
       if (OBJ[o].set) this.goal(p, `koSet:${OBJ[o].set}`)
       this.goal(p, `cls:${OBJ[o].cls}`)
@@ -480,14 +504,15 @@ export class Stage extends Place {
     p.profT = 1
   }
   // why = the words shown for a trick; tooth = pays for teeth
-  cash(p, n, why = '', tooth = false) {
+  // mul = more Cash for smaller teams
+  cash(p, n, why = '', tooth = false, mul = teamCash(this.players.size)) {
     // Small bonuses add up: what is less than one $ waits for the next time.
     p.frac = (p.frac ?? 0) + n * (cashBonus(p.prof, !!why || tooth) - 1)
     const more = Math.floor(p.frac + 1e-9)
     p.frac -= more
     n += more
     const night = lv(p.prof.run.night).cash
-    const got = reward(p.prof, n, this.reward() * night)
+    const got = reward(p.prof, n, this.reward() * night * mul)
     p.prof.run.cash += got
     p.profT = 1
     if (why) this.to(p, 'trick', { why, cash: got })
@@ -511,19 +536,21 @@ export class Stage extends Place {
   }
   // The last one is out: everybody in the fight has cleared it.
   clear() {
-    this.team = { normals: NORMALS, boss: 0, time: 0, done: 1 }
+    // The bonus follows the usual size of the team, not who happens to be here for the last hit.
+    const mul = teamCash(this.team.time ? this.team.crowd / this.team.time : this.players.size)
+    this.team = { normals: NORMALS, boss: 0, time: 0, crowd: 0, done: 1 }
     this.queue.length = 0
     this.past.clear()
-    for (const p of this.players.values()) this.fullClear(p)
+    for (const p of this.players.values()) this.fullClear(p, mul)
   }
-  fullClear(p) {
+  fullClear(p, mul) {
     const P = p.prof
     const run = P.run
     // Joined near the end and did too little: the Cash of the knockouts, but no clear.
     if (run.late && run.kos < ROOM.late) return this.endRun(p, { late: 1, need: ROOM.late, stars: 0, bonus: 0 })
     const stars = 1 + (run.outs <= 3 ? 1 : 0) + (run.chal >= 8 ? 1 : 0)
     run.stars = stars
-    const bonus = this.cash(p, CASH.fullClear + CASH.star * stars + (run.outs === 0 ? CASH.noKo : 0))
+    const bonus = this.cash(p, CASH.fullClear + CASH.star * stars + (run.outs === 0 ? CASH.noKo : 0), '', false, mul)
     P.stats.clears++
     if (run.night === 1) P.stats.nightClears++
     const k = runKey(run.map, run.night)
@@ -551,7 +578,7 @@ export class Stage extends Place {
   m_run(p, m) {
     if (!this.team.done) return
     if (this.players.size === 1 && Number.isInteger(m.level) && unlocked(p.prof, this.map, m.level)) this.lv = m.level
-    this.team = { normals: NORMALS, boss: 0, time: 0, done: 0 }
+    this.team = { normals: NORMALS, boss: 0, time: 0, crowd: 0, done: 0 }
     this.past.clear()
     for (const q of this.players.values()) {
       q.prof.run = newRun(this.lv, this.map)
@@ -615,6 +642,7 @@ export class Stage extends Place {
       e.st = 'enter'
       e.goal = { x: d.inX, z: d.inZ }
     }
+    if (!instant) this.traps.special(e)
     if (station.hold) this.giveObj(e, station.hold)
     this.all('spawn', this.eInfo(e))
     return e
@@ -750,6 +778,9 @@ export class Stage extends Place {
     if (!o || o.st !== 'fly') return
     o.x = e.x
     o.z = e.z
+    if (o.fill) this.traps.spill(o, e.x, e.z, p)
+    // Something heavy enough stays on top of them.
+    if (e.st !== 'ko' && o.dur > 1 && this.traps.on && this.traps.pin(p, e, o)) return void o.dur--
     if (--o.dur <= 0) this.breakObj(o, p, e.x, 0.8, e.z)
   }
   // Where a thrown or pushed object came to rest, told by the player who moved it.
@@ -772,6 +803,10 @@ export class Stage extends Place {
     Object.assign(o, { x: r2(x), y: r2(y), z: r2(z), r: r2(r), st: 'loose', T: this.t, room: this.L.roomAt(x, z) })
     o.back = this.t + 70 + this.r() * 40
     this.objEvent(o, { rest: 1, by })
+    const p = this.players.get(by) ?? null
+    if (o.fill) this.traps.spill(o, o.x, o.z, p)
+    if (o.t === 'cable') this.shockWater(o.x, o.z, p)
+    else if (EFFECTS[OBJ[o.t].fx]?.st?.[0] === 'burn') this.traps.ignite(o.x, o.z, 0.4, p)
   }
   // A thrown object broke on a wall or the floor, or an object was smashed on purpose.
   m_smash(p, m) {
@@ -808,13 +843,15 @@ export class Stage extends Place {
     o.y = 0.2
     this.objEvent(o, { fall: 1, y0: r2(y0), dx: r2(dx), dz: r2(dz), by: p?.id })
     if (fx?.zone && d.fx === 'burst') this.zone('water', o.x + (o.home.r > 0 ? 1.4 : -1.2), o.z, fx.zone[1], fx.zone[2], p)
+    if (d.fx === 'burst') this.traps.flood(p)
     if (d.fx === 'zap') this.shockWater(o.x, o.z, p)
     if (d.hang && y0 > 2) {
       const heavy = d.cls === 'heavy'
       this.later(0.62, () => {
+        const under = o.t === 'meat' && [...this.enemies.values()].find((q) => q.st !== 'ko' && Math.hypot(q.x - o.x, q.z - o.z) < 1.1)
         const n = this.blast(p, o.x, o.z, d.fx === 'fan' ? 1.9 : heavy ? 1.1 : 0.75, fx?.fall ?? (heavy ? 30 : 16), heavy ? 7 : 6.4)
         if (n && p) this.cash(p, CASH.trick * n, d.fx === 'fan' ? 'FAN CLUB!' : 'LOOK UP!')
-        if (n && p && d.fx === 'fan') p.prof.stats.fanKos += 0
+        if (under && under.st !== 'ko' && o.st === 'loose') this.traps.pin(p, under, o)
       })
     }
     if (fx?.onLoose && fx.aoe) this.topple(o, p, dx, dz)
@@ -823,7 +860,10 @@ export class Stage extends Place {
   topple(o, p, dx, dz) {
     const s = dx < 0 ? -1 : 1
     this.later(0.45, () => {
+      const under = [...this.enemies.values()].filter((q) => q.st !== 'ko' && !q.boss && Math.hypot(q.x - o.x - s * 1.1, q.z - o.z) < 1.4)
       this.blast(p, o.x + s * 1.1, o.z, ...EFFECTS.topple.aoe, null, 'shelf')
+      const e = under.find((q) => q.st !== 'ko')
+      if (e && o.st === 'loose') this.traps.pin(p, e, o)
       for (const q of this.objs.values()) if (q !== o && q.t === 'shelf' && q.st === 'fixed' && Math.abs(q.z - o.z) < 2 && (q.x - o.x) * s > 0 && Math.abs(q.x - o.x) < 2.2) this.comeLoose(q, p, s, 0)
     })
   }
@@ -874,13 +914,14 @@ export class Stage extends Place {
     const d = OBJ[o.t]
     const fx = EFFECTS[d.fx]
     this.all('break', { o: o.id, t: d.i, x: r2(x), y: r2(y), z: r2(z), by: p?.id ?? '' })
+    if (o.fill) this.traps.spill(o, x, z, p)
     this.remove(o)
     for (const [t, n] of d.to ?? []) for (let i = 0; i < n; i++) this.spawnObj(t, x + (this.r() - 0.5) * 0.8, y, z + (this.r() - 0.5) * 0.8)
     if (!fx) return
     if (fx.drop) for (const [t, n] of fx.drop) for (let i = 0; i < n; i++) this.spawnObj(t, x + (this.r() - 0.5), y, z + (this.r() - 0.5))
     if (fx.food) for (let i = 0; i < fx.food; i++) this.dropFood(x + (this.r() - 0.5) * 1.6, z + (this.r() - 0.5) * 1.6, 'sweets')
     if (fx.cash && p) this.cash(p, fx.cash, 'KA-CHING!')
-    if (fx.zone && (fx.onBreak || fx.zone[0] !== 'water')) this.zone(fx.zone[0], x, z, fx.zone[1], fx.zone[2], p)
+    if (fx.zone && (fx.onBreak || fx.zone[0] !== 'water')) this.zone(fx.zone[0], x, z, fx.zone[1], fx.zone[2], p, d.fx === 'oil' ? { oil: 1 } : d.fx === 'flour' ? { flour: 1 } : {})
     if (fx.onBreak && fx.aoe) {
       if (fx.fly) {
         // The gas bottle whizzes about before it goes off.
@@ -897,6 +938,8 @@ export class Stage extends Place {
   }
   remove(o) {
     o.st = 'gone'
+    o.fill = ''
+    o.bash = 0
     o.back = this.t + 45 + this.r() * 45
     if (!o.home) this.objs.delete(o.id), this.all('obj', { gone: o.id })
     else this.all('obj', { gone: o.id })
@@ -942,7 +985,7 @@ export class Stage extends Place {
   m_grabE(p, m) {
     if (!this.playable(p) || p.holdE) return
     const e = this.enemies.get(m.e)
-    if (!e || e.boss || e.immune || e.decoy || !['down', 'dazed', 'stun', 'getup'].includes(e.st)) return
+    if (!e || e.boss || e.immune || e.decoy || e.sp === 'big' || !['down', 'dazed', 'stun', 'getup'].includes(e.st)) return
     if (Math.hypot(e.x - p.x, e.z - p.z) > GRAB_REACH + 1 + p.rtt * 5) return
     this.dropHeld(p)
     this.toughen(e, p)
@@ -984,6 +1027,8 @@ export class Stage extends Place {
     const k = this.nav.ray(p.x, p.z, p.x + dx * far, p.z + dz * far)
     e.x = p.x + dx * Math.max(0.6, far * k - 0.3)
     e.z = p.z + dz * Math.max(0.6, far * k - 0.3)
+    // Whoever has seen the freezer at work holds on to the door frame.
+    if (this.L.roomAt(e.x, e.z) === 'freezer' && p.room !== 'freezer' && this.r() < this.traps.chance('freezer')) (e.x = p.x + dx * 0.9), (e.z = p.z + dz * 0.9), this.all('evade', { e: e.id, k: 'frame' }), this.say(e, 'learned', 1)
     this.unstick(e)
     e.st = 'down'
     e.until = this.t + 2
@@ -1214,7 +1259,7 @@ export class Stage extends Place {
       if (due.length) (this.late = this.late.filter((l) => l[0] > T)), due.forEach((l) => l[1]())
     }
     // One clock for the fight: it stands still only while nobody is there to play.
-    if (!this.team.done && [...this.players.values()].some((p) => p.st === 'play' && !p.away && !p.held)) this.team.time += dt
+    if (!this.team.done && [...this.players.values()].some((p) => p.st === 'play' && !p.away && !p.held)) (this.team.time += dt), (this.team.crowd += dt * this.players.size)
     for (const p of this.players.values()) this.tickPlayer(p, dt)
     for (const e of [...this.enemies.values()]) {
       if (e.st === 'ko') {
@@ -1223,6 +1268,7 @@ export class Stage extends Place {
       }
       this.brain.tick(e, dt)
     }
+    this.traps.tick(dt)
     this.tickShots()
     this.tickZones(dt)
     this.bossTick()
@@ -1316,16 +1362,17 @@ export class Stage extends Place {
       z.n = (z.n ?? 0) + 1
       for (const e of this.enemies.values()) {
         if (e.st === 'ko' || e.st === 'down' || e.st === 'held' || e.immune || Math.hypot(e.x - z.x, e.z - z.z) > z.r) continue
-        if ((z.k === 'slip' || z.k === 'water' || z.k === 'foam') && !e.seat && Math.hypot(e.vx, e.vz) > 1.6 && T > (e.slipT ?? 0) && this.r() < (z.k === 'water' ? 0.03 : 0.12)) {
+        if ((z.k === 'slip' || z.k === 'water' || z.k === 'foam' || z.k === 'ice') && !e.seat && e.st !== 'trap' && Math.hypot(e.vx, e.vz) > 1.6 && T > (e.slipT ?? 0) && this.r() < (z.k === 'water' ? 0.03 : 0.12)) {
           e.slipT = T + 4
           if (e.boss) this.brain.interrupt(e, 1.2)
-          else this.strike(by(z), e, { k: 'x', part: 'body', dmg: 6, force: KD, dx: e.vx, dz: e.vz, chain: true }), this.say(e, 'slip', 0.7)
+          else this.strike(by(z), e, { k: 'x', part: 'body', dmg: 6, force: KD, dx: e.vx, dz: e.vz, chain: true }), this.say(e, 'slip', 0.7), by(z) && this.traps.used(by(z), 'slip')
         } else if (z.k === 'fire' && T > (e.fireT ?? 0)) {
           e.fireT = T + 0.8
           this.strike(by(z), e, { k: 'x', part: 'body', dmg: 9, force: 1, dx: e.x - z.x || 0.1, dz: e.z - z.z, chain: true })
           this.status(e, 'burn', 2, by(z), '')
         }
       }
+      if (z.k === 'gas') continue
       if (z.k === 'fire' && z.n % 8 === 0) for (const p of this.players.values()) if (Math.hypot(p.x - z.x, p.z - z.z) < z.r * 0.85 && p.y < 0.6) this.hurt(p, 5, null, 'fire', z.x, z.z)
     }
     if (this.hole) {
@@ -1334,7 +1381,7 @@ export class Stage extends Place {
         const dx = h.x - e.x
         const dz = h.z - e.z
         const d = Math.hypot(dx, dz)
-        if (d > h.r || e.st === 'ko' || e.immune || e.boss || e.st === 'held') continue
+        if (d > h.r || e.st === 'ko' || e.immune || e.boss || e.st === 'held' || e.st === 'trap') continue
         const s = Math.min(d, (2.2 + (h.r - d) * 0.7) * dt)
         e.x += (dx / (d || 1)) * s
         e.z += (dz / (d || 1)) * s
@@ -1345,7 +1392,7 @@ export class Stage extends Place {
   }
 
   // --- Snapshots: positions of ragdolls and players, a few bytes each ---------------------------------------------------------------------------------------------
-  // [count, (id u16, x i16 cm, z i16 cm, y u8 cm/2, angle u8, state u8, flags u8) ...][count, (n u8, x, z, y i16, a u8, pitch i8, flags u8)...]
+  // [count, (id u16, x i16 cm, z i16 cm, y u8 cm/2, angle u8, state u8, flags u8, trap flags u8) ...][count, (n u8, x, z, y i16, a u8, pitch i8, flags u8)...]
   snapshots() {
     const E = [...this.enemies.values()]
     const P = [...this.players.values()]
@@ -1354,7 +1401,7 @@ export class Stage extends Place {
       const far = (this.tickN + p.n) % 5 === 0
       const list = []
       for (const e of E) if (e.st !== 'ko' && (far || Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < 24)) list.push(e)
-      const buf = new DataView(new ArrayBuffer(6 + list.length * 10 + P.length * 11))
+      const buf = new DataView(new ArrayBuffer(6 + list.length * 11 + P.length * 11))
       buf.setFloat32(0, this.t)
       buf.setUint8(4, list.length)
       let k = 5
@@ -1366,7 +1413,9 @@ export class Stage extends Place {
         buf.setUint8(k + 7, (((e.a / PI2) * 256) & 255) >>> 0)
         buf.setUint8(k + 8, STATE_I[e.st])
         buf.setUint8(k + 9, (e.guard ? 1 : 0) | (e.anger > 0 ? 2 : 0) | (e.tgt === p.id ? 4 : 0) | (e.burn > this.t ? 8 : 0) | (e.frozen > this.t ? 16 : 0) | (e.blind > this.t ? 32 : 0) | (e.dizzy > this.t ? 64 : 0) | (e.beg ? 128 : 0))
-        k += 10
+        // 1 scalded, 2 and 4 how cold, 8 expects a trap, 16 oily, 32 fried golden, 64 shocked, 128 solid ice
+        buf.setUint8(k + 10, (e.scald > this.t ? 1 : 0) | (e.coldT > this.t ? (e.cold & 3) << 1 : 0) | (e.eye ? 8 : 0) | (e.oily > this.t ? 16 : 0) | (e.gold > this.t ? 32 : 0) | (e.shock > this.t ? 64 : 0) | (e.solid > this.t ? 128 : 0))
+        k += 11
       }
       let n = 0
       const at = k++
@@ -1396,7 +1445,7 @@ export function readSnapshot(u8) {
   const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
   const out = { t: v.getFloat32(0), e: [], p: [] }
   let k = 5
-  for (let i = v.getUint8(4); i > 0; i--, k += 10) out.e.push({ id: v.getUint16(k), x: v.getInt16(k + 2) / 100, z: v.getInt16(k + 4) / 100, y: v.getUint8(k + 6) / 50, a: (v.getUint8(k + 7) / 256) * PI2, st: STATES[v.getUint8(k + 8)], f: v.getUint8(k + 9) })
+  for (let i = v.getUint8(4); i > 0; i--, k += 11) out.e.push({ id: v.getUint16(k), x: v.getInt16(k + 2) / 100, z: v.getInt16(k + 4) / 100, y: v.getUint8(k + 6) / 50, a: (v.getUint8(k + 7) / 256) * PI2, st: STATES[v.getUint8(k + 8)], f: v.getUint8(k + 9), g: v.getUint8(k + 10) })
   for (let i = v.getUint8(k++); i > 0; i--, k += 10) out.p.push({ n: v.getUint8(k), x: v.getInt16(k + 1) / 100, z: v.getInt16(k + 3) / 100, y: v.getInt16(k + 5) / 100, a: (v.getUint8(k + 7) / 256) * PI2, pitch: v.getInt8(k + 8) / 60, f: v.getUint8(k + 9) })
   return out
 }

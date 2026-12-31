@@ -167,6 +167,12 @@ O('plank', 'Plank', 'medium', [0.12, 0.8, 0.03], 1.2, 30, 3, 'wood', { ...Z })
 O('arm', 'Popped-off Arm', 'medium', [0.2, 0.8, 0.2], 2, 35, 9, 'body', { ...Z, fx: 'slap', trick: 'UNARMED!' })
 O('leg', 'Popped-off Leg', 'medium', [0.24, 0.9, 0.3], 4, 37, 9, 'body', { ...Z, fx: 'slap', trick: 'LEG DAY!' })
 O('head', 'Popped-off Head', 'medium', [0.42, 0.42, 0.42], 3, 39, 6, 'body', { ...Z, grip: 'palm', trick: 'HEADS UP!' })
+O('bigdoor', 'Broken Door', 'huge', [1.1, 2.1, 0.08], 22, 76, 5, 'wood', { ...Z, swing: 'push', to: [['plank', 2]], trick: 'DOOR DELIVERY!' })
+O('burner', 'Hot Burner', 'medium', [0.46, 0.06, 0.46], 2, 34, 6, 'metal', { ...Z, grip: 'disc', fx: 'burn' })
+O('hotpipe', 'Hot Pipe', 'medium', [0.09, 0.95, 0.09], 2.5, 37, 9, 'metal', { ...Z, fx: 'burn' })
+O('fridgedoor', 'Fridge Door', 'heavy', [0.8, 1.3, 0.1], 11, 58, 8, 'metal', { ...Z, swing: 'push', grip: 'two' })
+O('record', 'Record', 'light', [0.34, 0.02, 0.34], 0.2, 24, 2, 'plastic', { ...Z, grip: 'disc', fx: 'curve', trick: 'TOP OF THE CHARTS!' })
+O('cable', 'Live Cable', 'medium', [0.09, 1.1, 0.09], 1.5, 31, 12, 'rubber', { ...Z, swing: 'flail', fx: 'zap' })
 O('ragdoll', 'Ragdoll', 'huge', [0.7, 1.8, 0.45], 45, 66, 5, 'body', { ...Z, swing: 'slash', trick: 'HUMAN CLUB!' })
 
 // --- Owned weapons (slot 1) ---------------------------------------------------------------------------
