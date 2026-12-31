@@ -201,6 +201,12 @@ export function act(p, m, now = Date.now(), rnd = Math.random) {
       if (!no) p.powers[m.id]++
       return no
     }
+    case 'swap': {
+      // Another goal instead of this one
+      const no = pay(PRICES.swap)
+      if (!no) p.chal = { i: p.chal.i + 1, n: 0, kinds: [] }
+      return no
+    }
     case 'knuckles':
       if (p.knuckles) return 'owned'
       if (p.stats.kos >= KNUCKLES_KOS) return (p.knuckles = true), ''

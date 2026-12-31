@@ -74,7 +74,7 @@ O('drumstick', 'Drumstick', 'light', [0.03, 0.42, 0.03], 0.1, 18, 6, 'wood', { .
 O('micstand', 'Microphone Stand', 'medium', [0.34, 1.55, 0.34], 3, 35, 8, 'metal', { ...S, grip: 'pole', hands: 2, fx: 'feedback' })
 O('keyboard', 'Keyboard', 'heavy', [1.15, 0.12, 0.36], 8, 50, 4, 'plastic', { ...S, fx: 'keys', to: [['pianokey', 5]] })
 O('speaker', 'Speaker', 'heavy', [0.62, 1.05, 0.52], 15, 62, 5, 'wood', { ...S, fx: 'sonic', swing: 'push' })
-O('curtainpole', 'Curtain Pole', 'heavy', [2.4, 0.09, 0.09], 6, 48, 8, 'metal', { ...S, fixed: 20, hang: true, grip: 'pole' })
+O('curtainpole', 'Curtain Pole', 'heavy', [0.12, 2.4, 0.12], 6, 48, 8, 'metal', { ...S, fixed: 20, hang: true, grip: 'pole' })
 O('stagelight', 'Stage Light', 'medium', [0.32, 0.4, 0.42], 4, 37, 3, 'metal', { ...S, fixed: 14, hang: true, fx: 'zap' })
 
 // --- Kitchen ----------------------------------------------------------------------------------------

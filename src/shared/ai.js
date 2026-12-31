@@ -91,6 +91,13 @@ export class Brain {
       const d = Math.hypot(x, z)
       if (d < 0.75) (px += (x / (d || 1)) * (0.75 - d) * 2.4), (pz += (z / (d || 1)) * (0.75 - d) * 2.4)
     }
+    // Nobody walks into a player.
+    for (const p of S.players.values()) {
+      const x = e.x - p.x
+      const z = e.z - p.z
+      const d = Math.hypot(x, z)
+      if (d < 1 && p.st === 'play') (px += (x / (d || 1)) * (1 - d) * 5), (pz += (z / (d || 1)) * (1 - d) * 5)
+    }
     const hurtLeg = (e.inj & INJ.legL ? 1 : 0) + (e.inj & INJ.legR ? 1 : 0) + (e.inj & (INJ.noLegL | INJ.noLegR) ? 2 : 0)
     speed *= [1, 0.8, 0.65, 0.55, 0.5][hurtLeg]
     if (e.frozen > S.t) speed = 0

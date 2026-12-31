@@ -114,14 +114,15 @@ export function resolveHit(e, hit) {
       }
     }
     if (part === 'head' && strong) inj |= INJ.hat | INJ.glasses
-    if (seg && part.length === 4) inj |= INJ[part]
+    const limb = part !== 'head' && part !== 'body'
+    if (seg && limb) inj |= INJ[part]
   }
   // A strong last hit can pop a part off like a doll's. No head always means a knockout.
   let pop = ''
   if (ko && dmg >= 20 && part !== 'body' && !(inj & GONE[part])) {
     const chance = Math.min(0.75, 0.2 + dmg / 150)
     if (hash01(e.id, n, 13) < chance) pop = part
-  } else if (seg && !ko && !e.boss && dmg >= 38 && part.length === 4 && !(inj & GONE[part]) && hash01(e.id, n, 17) < 0.3) pop = part
+  } else if (seg && !ko && !e.boss && dmg >= 38 && part !== 'head' && part !== 'body' && !(inj & GONE[part]) && hash01(e.id, n, 17) < 0.3) pop = part
   if (pop) inj |= GONE[pop]
   const fx = !blocked && hit.k !== 'f' && hit.k !== 'x' && o?.fx ? EFFECTS[o.fx] : null
   return { part, dmg, force, crit, blocked, strong, hp, down, ko, seg, minor, teeth, lost, inj, pop, n, st: fx?.st && (!fx.head || part === 'head' || hit.k === 't') ? fx.st : null, bong: e.wear === 'pot' || e.wear === 'bucket' }

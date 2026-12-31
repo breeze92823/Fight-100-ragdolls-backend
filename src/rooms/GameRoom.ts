@@ -17,7 +17,7 @@ interface Seat {
 }
 
 // Everything a client may ask of the stage. Anything else is ignored.
-const PLAY = ["ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run"] as const;
+const PLAY = ["ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run", "fin"] as const;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 // The outfit is drawn by the other clients: a plain key and plain ids only, never URLs.
 export function cleanLook(raw: any): { key: string; equipped: Record<string, string> | null; proportions: Record<string, number> | null } {

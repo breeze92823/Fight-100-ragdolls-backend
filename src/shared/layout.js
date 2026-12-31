@@ -231,7 +231,7 @@ put('speaker', 'stage', 21.1, S, -5.6, -PI / 2)
 put('speaker', 'stage', 21.1, S, 15.6, -PI / 2)
 put('speaker', 'stage', 26.2, S, -4.2, -PI / 2)
 put('speaker', 'stage', 26.2, S, 14.0, -PI / 2)
-put('curtainpole', 'stage', 20.9, 4.05, 5, PI / 2)
+put('curtainpole', 'stage', 20.75, 4.05, 6.2, 0)
 for (const z of [-3, 1.5, 8.5, 13]) put('stagelight', 'stage', 20.8, 4.25, z, PI / 2)
 // Kitchen
 const K = 0.95

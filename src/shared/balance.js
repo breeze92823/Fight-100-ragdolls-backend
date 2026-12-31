@@ -80,7 +80,7 @@ export const ATTACKS = {
 export const KD_FORCE = 6.2 // a stagger becomes a knockdown from this force on (weak enemies)
 
 export const CASH = { ko: 45, boss: 340, trick: 6, tooth: 1, firstUse: 20, set: 300, fullClear: 800, star: 250, noKo: 500 }
-export const PRICES = { knuckles: 600, recharge: 150, blackhole: 900, nuke: 1500, freezeray: 7500, spikedclub: 12000, flamethrower: 18000 }
+export const PRICES = { knuckles: 600, recharge: 150, swap: 50, blackhole: 900, nuke: 1500, freezeray: 7500, spikedclub: 12000, flamethrower: 18000 }
 export const KNUCKLES_KOS = 50
 export const POWERS = {
   nuke: { cooldown: 180, radius: 9, dmg: 120, finish: 5 },

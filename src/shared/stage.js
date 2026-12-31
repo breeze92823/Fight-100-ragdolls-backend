@@ -1161,6 +1161,12 @@ export class Stage {
     else p.safe = Math.max(p.safe, this.t + 2)
     this.all('paway', { id: p.id, on }, p.id)
   }
+  // A finisher plays on this player's screen: nobody may hurt them meanwhile.
+  m_fin(p) {
+    if (this.t < (p.finT ?? 0)) return
+    p.finT = this.t + 6
+    p.safe = Math.max(p.safe, this.t + 1.9)
+  }
   m_shove(p, m) {
     const q = this.players.get(m.id)
     if (!q || !this.playable(p) || !this.playable(q) || Math.hypot(p.x - q.x, p.z - q.z) > 3 || this.t < (p.shoveT ?? 0)) return
