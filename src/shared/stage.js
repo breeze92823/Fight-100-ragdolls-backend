@@ -1127,7 +1127,7 @@ export class Stage {
     for (const q of this.enemies.values()) {
       if (!q.by.has(p.id) || q.st === 'ko' || q.fresh) continue
       const seg = Math.ceil(q.hp / segHp(q)) * segHp(q)
-      q.hp = Math.min(seg, q.hp + segHp(q) * (q.boss ? 0.3 : 0.5))
+      q.hp = Math.min(seg, q.hp + segHp(q) * (q.boss ? 0.15 : 0.5))
       this.all('hpmax', { e: q.id, hp: r2(q.hp), hpMax: r2(q.hpMax) })
       if (q.tgt === p.id) this.brain.calmDown(q)
     }

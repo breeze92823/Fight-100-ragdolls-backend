@@ -53,14 +53,14 @@ export const OWNED = { recharge: 60, bonus: 1.2 }
 
 // Enemies. hp = total by how many the attacker has left: [from left, hp, segments].
 export const ENEMY = {
-  hpSteps: [[100, 70, 1], [96, 88, 2], [93, 215, 2], [84, 265, 2], [75, 300, 3], [65, 330, 3], [55, 355, 3], [45, 375, 3], [35, 390, 3], [25, 400, 3], [12, 400, 3]],
+  hpSteps: [[100, 70, 1], [96, 88, 2], [93, 260, 2], [84, 330, 2], [75, 390, 3], [65, 420, 3], [55, 435, 3], [45, 445, 3], [35, 455, 3], [25, 460, 3], [12, 460, 3]],
   perExtraPlayer: 0.55, // more health per extra attacker, applied to what is left
   speed: 3.1,
   walk: 1.35,
   flee: 4,
   tokens: [2, 3, 4], // attackers per player at the start, below 65 left, below 35 left
   angryMax: 7, // enemies angry at one player at a time
-  downTime: 1.7,
+  downTime: 1.6,
   getup: 0.9,
   dazed: 1.6,
   calmAfter: 24,
@@ -79,7 +79,7 @@ export const ATTACKS = {
 }
 export const KD_FORCE = 6.2 // a stagger becomes a knockdown from this force on (weak enemies)
 
-export const CASH = { ko: 45, boss: 340, trick: 6, tooth: 1, firstUse: 20, set: 300, fullClear: 800, star: 250, noKo: 500 }
+export const CASH = { ko: 42, boss: 320, trick: 6, tooth: 1, firstUse: 15, set: 300, fullClear: 600, star: 250, noKo: 500 }
 export const PRICES = { knuckles: 600, recharge: 150, swap: 50, blackhole: 900, nuke: 1500, freezeray: 7500, spikedclub: 12000, flamethrower: 18000 }
 export const KNUCKLES_KOS = 50
 export const POWERS = {
