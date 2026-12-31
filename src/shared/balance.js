@@ -1,9 +1,11 @@
 // Every number of the game rules. Read by the browser and the server.
-export const RULES_VERSION = 4 // 2: the hub, several fights in one room; 3: doors, difficulty, saved runs; 4: classes, keys, levels
+export const RULES_VERSION = 5 // 2: the hub, several fights in one room; 3: doors, difficulty, saved runs; 4: classes, keys, levels; 5: one 100 for the whole fight
 export const TICK = 1 / 15 // s per stage step
 // setup = s a leader may think, wait = s others may join, doors = s from "go" until everybody is inside
+// reconnect = s a lost connection keeps its place in a fight, reconnectHub = in the hub
+// late = knockouts somebody who joined a running fight needs for the clear
 // fight = players in one fight, bays = garage doors in the hub, hubStep = s per hub step
-export const ROOM = { maxClients: 16, fight: 6, bays: 4, hubStep: 0.1, setup: 45, wait: 15, doors: 0.45, reconnect: 20, holdMax: 150, maxAlive: 40 }
+export const ROOM = { maxClients: 16, fight: 6, bays: 4, hubStep: 0.1, setup: 45, wait: 15, doors: 0.45, reconnect: 120, reconnectHub: 20, late: 10, holdMax: 150, maxAlive: 40 }
 
 export const PLAYER = {
   hp: 200,

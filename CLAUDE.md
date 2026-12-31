@@ -12,7 +12,7 @@ Colyseus + MongoDB (TypeScript, ESM, Node 22+). The client is `../Fight-100-ragd
 - Server -> client: `hello`, `world` (everything, after joining or reconnecting), `s` (binary snapshot, `readSnapshot`), then events (`hit`, `ko`, `atk`, `obj`, `throw`, `hurt`, `out`, `count`, `boss`, `event`, `profile`, ...). See `Stage`.
 - Identity: only `verifyToken` (`platform/boxity.ts`) decides who somebody is. No or refused token = guest, never saved. When the platform or the database cannot answer, the join is refused rather than risking a wrong save.
 - `db.ts`: one document per account, `{ profile, session }`. The newest connection takes the `session` over; an older one can no longer write. `carriedFrom` moves a guest save into an empty account once.
-- A dropped player keeps their place for 20 s (`ROOM.reconnect`). SIGTERM: lock, save, `moving`, disconnect.
+- A dropped player keeps their place for 120 s in a fight (`ROOM.reconnect`), 20 s in the hub (`reconnectHub`); a reloaded page of the same account goes on in its fight. Counts are not saved: replacing the server ends running fights. SIGTERM: lock, save, `moving`, disconnect.
 
 ## Platform (`src/platform/`, all no-ops outside Bloxity hosting)
 `events.ts` (knobs; every reward is multiplied by `rewardMul` through `Stage.cash`), `reports.ts` (leaderboards, profile stats, ribbons, video items), `room-reporter.ts` (Open Rooms).

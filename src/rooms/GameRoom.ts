@@ -114,7 +114,9 @@ export class GameRoom extends Room {
 
   private async enter(client: Client, who: Verified | null, look: any, options: any, carry?: any, at?: any) {
     const uid = who?.id ?? "";
-    if (uid) await this.evict(uid, client.sessionId);
+    // A reloaded page goes on in the fight it was in.
+    const was = uid ? await this.evict(uid, client.sessionId) : undefined;
+    at ??= was;
     const { profile, session } = uid ? await loadPlayer(uid, who!.carriedFrom) : { profile: newProfile(Date.now()), session: "" };
     // Progress of this very connection as a guest follows into an account that has none yet.
     let mine = profile;
@@ -129,12 +131,17 @@ export class GameRoom extends Room {
   }
 
   // One account, one seat: an older connection of the same account is closed first, saved.
+  // Returns the fight it was in, if that still goes on.
   private async evict(uid: string, except: string) {
+    let at: any;
     for (const [sid, s] of this.seats) {
       if (s.uid !== uid || sid === except) continue;
-      await this.remove(sid);
+      const place = this.venue.seats.get(sid)?.place;
+      if (this.venue.inFight(sid) && !place.team.done) at = place;
+      await this.remove(sid, 15);
       this.clients.getById(sid)?.leave(CloseCode.CONSENTED);
     }
+    return at;
   }
 
   async onLeave(client: Client, code?: number) {
@@ -143,7 +150,7 @@ export class GameRoom extends Room {
     if (code !== CloseCode.CONSENTED && !this.draining) {
       this.venue.setAway(sid, true);
       try {
-        await this.allowReconnection(client, ROOM.reconnect);
+        await this.allowReconnection(client, this.venue.inFight(sid) ? ROOM.reconnect : ROOM.reconnectHub);
         this.venue.setAway(sid, false);
         return;
       } catch {
@@ -254,7 +261,7 @@ export class GameRoom extends Room {
     client.send("videoOk", { id, ...r });
   }
 
-  // SIGTERM: the count is saved after every knockout, so everybody can move on at once.
+  // SIGTERM: Cash and unlocks are saved, so everybody can move on at once. Running fights end here.
   async onBeforeShutdown() {
     this.draining = true;
     void this.lock();

@@ -2,7 +2,7 @@
 // and moves players between places; their profile belongs to the seat, so nothing is lost on the way.
 // The server runs one per room, the browser runs one when it plays alone.
 import { ROOM } from './balance.js'
-import { pickRun, unlocked, welcomeKey } from './economy.js'
+import { newRun, unlocked, welcomeKey } from './economy.js'
 import { Hub } from './hub.js'
 import { HUB_BAYS } from './hubLayout.js'
 import { RESTAURANT } from './layout.js'
@@ -31,8 +31,8 @@ export class Venue {
   // What the hub shows: every door, and the fights that still have room
   board() {
     return {
-      b: this.bays.map((b) => ({ st: b.st, who: b.who, map: b.map, level: b.level, size: b.size, t: b.st === 'free' ? 0 : Math.max(0, Math.round((b.until - this.time) * 10) / 10) })),
-      f: [...this.fights].filter((s) => s.max > s.players.size && s.players.size).map((s) => ({ id: s.fid, map: s.map, level: s.lv, n: s.players.size, max: s.max, who: [...s.players.values()].map((p) => [p.name, p.uid]) })),
+      b: this.bays.map((b) => ({ st: b.st, who: b.who, by: this.seats.get(b.who[0])?.name ?? '', map: b.map, level: b.level, size: b.size, t: b.st === 'free' ? 0 : Math.max(0, Math.round((b.until - this.time) * 10) / 10) })),
+      f: [...this.fights].filter((s) => s.max > s.players.size && s.players.size && !s.team.done).map((s) => ({ id: s.fid, map: s.map, level: s.lv, left: s.left(), n: s.players.size, max: s.max, who: [...s.players.values()].map((p) => [p.name, p.uid]) })),
     }
   }
   player(id) {
@@ -57,7 +57,7 @@ export class Venue {
   put(seat, place, fresh = false) {
     seat.place = place
     seat.w++
-    if (place !== this.hub) pickRun(seat.prof, place.map, place.lv)
+    if (place === this.hub) seat.prof.run = newRun() // a fight that was left is over
     place.join(seat.id, { uid: seat.uid, name: seat.name, look: seat.look, profile: seat.prof, friends: seat.friends, keep: seat.keep, w: seat.w, fresh })
     if (place !== this.hub) this.tellBays()
   }
@@ -188,7 +188,7 @@ export class Venue {
   // Into a fight that is going on and has room
   go(seat, m) {
     const s = [...this.fights].find((f) => f.fid === m.fight)
-    if (!s || !s.players.size) return this.no(seat, 'gone', 'go')
+    if (!s || !s.players.size || s.team.done) return this.no(seat, 'gone', 'go')
     if (s.players.size >= s.max) return this.no(seat, 'full', 'go')
     if (!unlocked(seat.prof, s.map, s.lv)) return this.no(seat, 'locked', 'go')
     this.quitBay(seat.id)
@@ -268,5 +268,10 @@ export class Venue {
       }
     }
     this.sweep(dt)
+    // Running fights in the hub's list: their counts, now and then
+    if (this.time < (this.listAt ?? 0)) return
+    this.listAt = this.time + 5
+    const list = JSON.stringify(this.board().f)
+    if (list !== this.listWas) (this.listWas = list), this.tellBays()
   }
 }

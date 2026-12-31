@@ -3,7 +3,7 @@ import { __setPlayersForTest } from "../src/db.js";
 import { __mockPlatform } from "../src/platform/boxity.js";
 import { __setKnobs } from "../src/platform/events.js";
 import { ROOM_MAX_CLIENTS } from "../src/constants.js";
-import { ROOM, RULES_VERSION, TICK } from "../src/shared/balance.js";
+import { ROOM, RULES_VERSION, TICK, teamCash } from "../src/shared/balance.js";
 import { newProfile } from "../src/shared/economy.js";
 import { HUB_BAYS } from "../src/shared/hubLayout.js";
 import { readSnapshot } from "../src/shared/stage.js";
@@ -85,7 +85,7 @@ describe("game room", function () {
     assert.equal([...r.venue.fights].reduce((n: number, s: any) => n + s.players.size, 0), 15);
   });
 
-  it("a guest keeps Cash and count through hub, fight and hub, and cannot buy without Cash", async () => {
+  it("a guest keeps Cash through hub, fight and hub, and cannot buy without Cash", async () => {
     const r = await room();
     const c = await enter(r);
     await knockOut(r, c);
@@ -97,10 +97,10 @@ describe("game room", function () {
     await until(() => c.got("no").length);
     c.send("start", { map: "restaurant", level: 0, size: 1 });
     await until(() => r.venue.inFight(c.sessionId));
-    assert.deepEqual([me(r, c).prof.cash, me(r, c).prof.run.normals], [cash, 89]);
+    assert.deepEqual([me(r, c).prof.cash, me(r, c).prof.run.normals], [cash, 90]);
   });
 
-  it("a knockout counts for everybody who did a fair share, and for nobody else", async () => {
+  it("a knockout lowers the shared count once and pays everybody who did a fair share, nobody else", async () => {
     const r = await room();
     const a = await enter(r);
     const b = await enter(r);
@@ -110,9 +110,10 @@ describe("game room", function () {
     fight(r).toughen(e, me(r, a));
     e.by.set(b.sessionId, e.hpMax * 0.4);
     await knockOut(r, a, e);
-    assert.deepEqual([a, b, c].map((x) => me(r, x).prof.run.normals), [89, 89, 90]);
-    await until(() => a.got("count").length && b.got("count").length);
-    assert.equal(c.got("count").length, 0);
+    assert.deepEqual([a, b, c].map((x) => me(r, x).prof.run.normals), [89, 89, 89]);
+    assert.deepEqual([a, b, c].map((x) => me(r, x).prof.stats.kos), [1, 1, 0]);
+    await until(() => [a, b, c].every((x) => x.got("count").length));
+    assert.deepEqual(c.got("count").map((m: any) => [m.left, m.cash]), [[99, 0]]);
   });
 
   it("identity comes from the platform only: forged ids and tokens are guests", async () => {
@@ -162,19 +163,19 @@ describe("game room", function () {
     assert.ok(Math.abs(p.x - x) < 14);
   });
 
-  it("saves the count after a knockout, restores it, and the newest connection owns it", async () => {
+  it("saves after a knockout, restores it into a new 100, and the newest connection owns it", async () => {
     const db = fakePlayers();
     __setPlayersForTest(db);
     const r = await room();
     const a = await enter(r, "token-u1");
     await until(() => me(r, a));
     await knockOut(r, a);
-    await until(() => db.docs.get("u1")?.profile?.run?.normals === 89, 5000);
+    await until(() => db.docs.get("u1")?.profile?.stats?.kos === 1, 5000);
     await a.leave();
     const r2 = await room();
     const b = await enter(r2, "token-u1");
     await until(() => me(r2, b));
-    assert.equal(me(r2, b).prof.run.normals, 89);
+    assert.deepEqual([me(r2, b).prof.stats.kos, me(r2, b).prof.run.normals], [1, 90]);
     const r3 = await room();
     const c = await enter(r3, "token-u1");
     await until(() => me(r3, c));
@@ -234,6 +235,22 @@ describe("game room", function () {
     assert.deepEqual([w.x, w.z], [4, 12]);
     assert.equal(fight(r).players.get(sid).away, false);
     back.leave();
+  });
+
+  it("a reloaded page of an account goes on in the same fight, with the same count", async () => {
+    __setPlayersForTest(fakePlayers());
+    const r = await room();
+    const a = await enter(r, "token-u8");
+    await knockOut(r, a);
+    const same = fight(r);
+    a.reconnection && (a.reconnection.enabled = false);
+    a.connection.close(4010); // the old page is gone, the new one is a new connection
+    await until(() => r.venue.player(a.sessionId)?.away);
+    const b = await enter(r, "token-u8", {}, true);
+    await until(() => b.got("world").length);
+    assert.equal(b.got("world")[0].place, "restaurant");
+    assert.equal(r.venue.seats.get(b.sessionId).place, same);
+    assert.deepEqual([me(r, b).prof.run.normals, me(r, b).prof.run.kos, r.venue.seats.size], [89, 1, 1]);
   });
 
   it("a crate, a key and a pack are paid once and saved, also with double taps and a lost line", async () => {
@@ -315,7 +332,7 @@ describe("game room", function () {
       __setKnobs(k);
       const before = me(r, c).prof.cash;
       fight(r).cash(me(r, c), 50);
-      assert.equal(me(r, c).prof.cash - before, 50 * k.cashMultiplier);
+      assert.equal(me(r, c).prof.cash - before, 50 * k.cashMultiplier * teamCash(1));
     }
     __setKnobs({ cashMultiplier: 99, gooColor: "javascript:" });
     await until(() => c.got("knobs").length === 3);

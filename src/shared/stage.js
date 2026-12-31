@@ -6,7 +6,7 @@
 import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
 import { cashBonus, maxHp, powerBonus, XP } from './classes.js'
-import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, newRun, pickRun, progress, reward, runKey, unlocked } from './economy.js'
+import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, newRun, NORMALS, progress, reward, runKey, unlocked } from './economy.js'
 import { EFFECTS, OBJ, OBJ_IDS } from './objects.js'
 import { Nav } from './nav.js'
 import { hash01 } from './rng.js'
@@ -38,6 +38,10 @@ export class Stage extends Place {
     this.bosses = [] // boss enemies in the room
     this.queue = [] // boss numbers waiting for a free place
     this.spawnT = 0
+    this.map = 'restaurant'
+    this.lv = 0 // level of difficulty
+    this.team = { normals: NORMALS, boss: 0, time: 0, done: 0 } // the 100 everybody here shares
+    this.past = new Map() // id and account -> run of somebody who left: goes on if they come back
     this.event = null
     this.eventT = 150
     this.reward = opts.reward ?? (() => 1) // event multiplier
@@ -54,6 +58,28 @@ export class Stage extends Place {
     this.late.push([this.t + s, fn])
   }
 
+  // --- The 100 ---------------------------------------------------------------------------------------------
+  // The fight owns the count; every player's run carries a copy, which all other rules read.
+  setCount(normals, boss) {
+    Object.assign(this.team, { normals, boss })
+    this.copyCount()
+  }
+  copyCount() {
+    const { normals, boss, time, done } = this.team
+    for (const p of this.players.values()) {
+      Object.assign(p.prof.run, { normals, boss, time })
+      if (done) p.prof.run.done = 1
+      p.profT = 1
+    }
+  }
+  runFor(id, uid) {
+    const was = this.past.get(id) ?? (uid ? this.past.get(uid) : null)
+    if (was) return was
+    const run = newRun(this.lv, this.map)
+    if (this.team.normals < NORMALS || this.team.boss) run.late = 1
+    return run
+  }
+
   // --- Players ---------------------------------------------------------------------------------------------
   join(id, { uid = '', name = 'Player', look = null, profile, friends = [], keep = null, w = 0, fresh = true }) {
     const s = this.L.spawn
@@ -67,10 +93,13 @@ export class Stage extends Place {
       cd: { nuke: this.t + secs(keep?.nuke ?? 0), blackhole: this.t + secs(keep?.blackhole ?? 0) }, thrown: new Map(), away: false, awayT: 0, holdT: 0, held: 0, lastSave: 0, streak: 0, cakeT: 0,
     }
     p.n = this.freeN()
+    profile.run = this.runFor(id, uid)
+    Object.assign(profile.run, { normals: this.team.normals, boss: this.team.boss, time: this.team.time })
+    if (this.team.done) profile.run.done = 1
     this.all('join', { ...this.pInfo(p), fresh })
     this.players.set(id, p)
     this.sendAll(p)
-    this.bossCheck(p)
+    this.bossCheck()
     return p
   }
   pInfo(p) {
@@ -107,6 +136,7 @@ export class Stage extends Place {
       const ms = (t) => (t > this.t ? this.now() + (t - this.t) * 1000 : 0)
       Object.assign(p.keep, { ownDur: p.ownDur, ownBack: ms(p.ownBack), nuke: ms(p.cd.nuke), blackhole: ms(p.cd.blackhole), lastRun: p.lastRun, owed: p.owed })
     }
+    for (const k of [id, p.uid]) if (k) this.past.set(k, p.prof.run)
     this.players.delete(id)
     for (const e of this.enemies.values()) if (e.tgt === id) (e.tgt = ''), this.brain.calmDown(e)
     this.all('leave', { id })
@@ -405,20 +435,25 @@ export class Stage extends Place {
     }
     if (e.boss) this.bosses = this.bosses.filter((b) => b !== e)
     this.all('ko', { e: e.id, by: credits.map((q) => q.id), boss: e.boss ? 1 : 0 })
-    for (const q of credits) this.credit(q, e, hit, q.id === e.last)
+    // One knockout lowers the count of the whole fight by one, however many had a share in it.
+    const T = this.team
+    let counts = !this.free && !T.done && credits.length > 0
+    if (counts && e.boss) counts = BOSSES[T.boss]?.id === e.boss && this.left() <= BOSSES[T.boss].at
+    else if (counts) counts = T.normals > 0
+    if (counts) this.setCount(T.normals - (e.boss ? 0 : 1), T.boss + (e.boss ? 1 : 0))
+    for (const q of credits) this.credit(q, e, hit, q.id === e.last, counts)
+    if (counts) for (const q of this.players.values()) if (!credits.includes(q)) this.to(q, 'count', { left: this.left(), cash: 0, boss: e.boss || '', total: q.prof.cash })
     if (e.boss) this.brain.bossDone(e)
+    if (counts && this.left() <= 0) this.clear()
+    else if (counts) this.bossCheck()
     if (credits.length && this.r() < 0.35) this.say(e, 'losing', 1)
   }
-  credit(p, e, hit, mine) {
+  left() {
+    return this.team.normals + (BOSS_COUNT - this.team.boss)
+  }
+  credit(p, e, hit, mine, counts) {
     const P = p.prof
     const run = P.run
-    let counts = true
-    if (this.free) counts = false
-    else if (e.boss) {
-      if (BOSSES[run.boss]?.id === e.boss && left(P) <= BOSSES[run.boss].at) run.boss++
-      else counts = false
-    } else if (run.normals > 0) run.normals--
-    else counts = false
     P.stats.kos++
     P.stats.week++
     if (counts) run.kos++
@@ -443,8 +478,6 @@ export class Stage extends Place {
     this.io.onKo?.(p, e)
     this.dirty(p)
     p.profT = 1
-    if (counts && left(P) <= 0) this.fullClear(p)
-    else this.bossCheck(p)
   }
   // why = the words shown for a trick; tooth = pays for teeth
   cash(p, n, why = '', tooth = false) {
@@ -476,9 +509,18 @@ export class Stage extends Place {
   refuse(q) {
     return q.do === 'class' ? 'hub' : ''
   }
+  // The last one is out: everybody in the fight has cleared it.
+  clear() {
+    this.team = { normals: NORMALS, boss: 0, time: 0, done: 1 }
+    this.queue.length = 0
+    this.past.clear()
+    for (const p of this.players.values()) this.fullClear(p)
+  }
   fullClear(p) {
     const P = p.prof
     const run = P.run
+    // Joined near the end and did too little: the Cash of the knockouts, but no clear.
+    if (run.late && run.kos < ROOM.late) return this.endRun(p, { late: 1, need: ROOM.late, stars: 0, bonus: 0 })
     const stars = 1 + (run.outs <= 3 ? 1 : 0) + (run.chal >= 8 ? 1 : 0)
     run.stars = stars
     const bonus = this.cash(p, CASH.fullClear + CASH.star * stars + (run.outs === 0 ? CASH.noKo : 0))
@@ -487,41 +529,49 @@ export class Stage extends Place {
     const k = runKey(run.map, run.night)
     P.cleared[k] = (P.cleared[k] ?? 0) + 1
     if (!P.stats.fastest || run.time < P.stats.fastest) P.stats.fastest = Math.round(run.time)
-    const fav = Object.entries(run.tools).sort((a, b) => b[1] - a[1])[0]
-    const res = { night: run.night, time: Math.round(run.time), kos: run.kos, best: run.best, teeth: run.teeth, fav: fav?.[0] ?? 'fists', far: run.far, multi: run.multi, outs: run.outs, stars, bonus, cash: run.cash }
     this.xp(p, XP.clear)
+    const res = this.endRun(p, { stars, bonus })
+    this.io.onClear?.(p, res)
+  }
+  // Shows the results. The next run starts when somebody asks for it (m_run).
+  endRun(p, { stars, bonus, ...x }) {
+    const P = p.prof
+    const run = P.run
+    const fav = Object.entries(run.tools).sort((a, b) => b[1] - a[1])[0]
+    const res = { ...x, night: run.night, time: Math.round(run.time), kos: run.kos, best: run.best, teeth: run.teeth, fav: fav?.[0] ?? 'fists', far: run.far, multi: run.multi, outs: run.outs, stars, bonus, cash: run.cash }
     p.lastRun = { cash: run.cash, doubled: false }
     P.run = newRun(run.night, run.map)
     P.run.done = 1
     this.to(p, 'clear', res)
-    this.io.onClear?.(p, res)
     this.dirty(p)
     this.sendProfile(p)
+    return res
   }
-  // Starts the next run: the same stage again, or the harder Night Shift.
+  // Starts the next 100 for everybody who is still here: the same level, or alone another one.
   m_run(p, m) {
-    if (!p.prof.run.done) return
-    // Another level only alone: with others in the room everybody stays on the level of the fight.
-    const map = p.prof.run.map
-    const to = Number.isInteger(m.level) && this.players.size === 1 && unlocked(p.prof, map, m.level) ? m.level : p.prof.run.night
-    if (this.players.size === 1) this.lv = to
-    pickRun(p.prof, map, to)
-    this.dirty(p)
-    this.sendProfile(p)
-    this.to(p, 'count', { left: left(p.prof), cash: 0, boss: '', total: p.prof.cash })
+    if (!this.team.done) return
+    if (this.players.size === 1 && Number.isInteger(m.level) && unlocked(p.prof, this.map, m.level)) this.lv = m.level
+    this.team = { normals: NORMALS, boss: 0, time: 0, done: 0 }
+    this.past.clear()
+    for (const q of this.players.values()) {
+      q.prof.run = newRun(this.lv, this.map)
+      this.dirty(q)
+      this.sendProfile(q)
+      this.to(q, 'count', { left: this.left(), cash: 0, boss: '', total: q.prof.cash })
+    }
   }
   // --- Bosses ------------------------------------------------------------------------------------------------------------------
-  bossCheck(p) {
-    if (this.free || p.prof.run.done) return
-    const i = p.prof.run.boss
+  bossCheck() {
+    if (this.free || this.team.done) return
+    const i = this.team.boss
     const b = BOSSES[i]
-    if (!b || left(p.prof) > b.at || this.queue.includes(i) || this.bosses.some((e) => e.bossN === i && e.st !== 'ko')) return
+    if (!b || this.left() > b.at || this.queue.includes(i) || this.bosses.some((e) => e.bossN === i && e.st !== 'ko')) return
     this.queue.push(i)
   }
   bossTick() {
     if (!this.queue.length || this.bosses.length >= 2) return
     const i = this.queue.shift()
-    if ([...this.players.values()].some((p) => p.prof.run.boss === i && left(p.prof) <= BOSSES[i].at)) this.brain.spawnBoss(i)
+    if (this.players.size && this.team.boss === i && this.left() <= BOSSES[i].at) this.brain.spawnBoss(i)
   }
   spawnManager() {
     this.brain.manager()
@@ -535,9 +585,8 @@ export class Stage extends Place {
   }
   wanted() {
     if (this.free) return this.maxAlive
-    let most = 0
-    for (const p of this.players.values()) if (!p.prof.run.done) most = Math.max(most, p.prof.run.normals)
-    return this.players.size ? Math.min(this.maxAlive, most) : this.maxAlive
+    if (!this.players.size) return this.maxAlive
+    return this.team.done ? 0 : Math.min(this.maxAlive, this.team.normals)
   }
   fill(start) {
     const n = this.maxAlive
@@ -547,12 +596,8 @@ export class Stage extends Place {
     const order = [...free.filter((s) => s.role !== 'guest' && s.role !== 'party' && s.role !== 'family').slice(0, 22), ...free.filter((s) => s.role === 'guest' || s.role === 'party' || s.role === 'family').sort(() => this.r() - 0.5)]
     for (let i = 0; i < n && i < order.length; i++) this.spawn(order[i], start)
   }
-  // The strength of a new ragdoll follows the player who needs it most (the highest count left).
   level() {
-    let l = 0
-    let night = 0
-    for (const p of this.players.values()) if (!p.prof.run.done) (l = Math.max(l, left(p.prof))), (night = Math.max(night, p.prof.run.night))
-    return { left: l || 100, night }
+    return { left: this.left(), night: this.lv }
   }
   spawn(station, instant, entry) {
     const e = this.makeEnemy({ role: station.role, x: station.x, z: station.z, a: station.a })
@@ -1168,6 +1213,8 @@ export class Stage extends Place {
       const due = this.late.filter((l) => l[0] <= T)
       if (due.length) (this.late = this.late.filter((l) => l[0] > T)), due.forEach((l) => l[1]())
     }
+    // One clock for the fight: it stands still only while nobody is there to play.
+    if (!this.team.done && [...this.players.values()].some((p) => p.st === 'play' && !p.away && !p.held)) this.team.time += dt
     for (const p of this.players.values()) this.tickPlayer(p, dt)
     for (const e of [...this.enemies.values()]) {
       if (e.st === 'ko') {
@@ -1189,7 +1236,6 @@ export class Stage extends Place {
     p.budget = Math.min(24, p.budget + 2.4)
     if (p.held && (p.holdT += dt) > ROOM.holdMax) p.held = 0
     if (p.st === 'play') {
-      if (!p.away && !p.held && !p.prof.run.done) p.prof.run.time += dt
       if (T_regen(p, this.t)) p.hp = Math.min(PLAYER.regenTo, p.hp + PLAYER.regen * dt)
       if (p.combo && this.t - p.comboT > COMBO.keep) p.combo = 0
     }
@@ -1211,7 +1257,8 @@ export class Stage extends Place {
   }
   second() {
     for (const f of this.food) if (!f.once && f.back && f.back <= this.t) (f.back = 0), this.all('food', { i: f.i, on: 1, t: f.t, x: f.x, z: f.z })
-    for (const p of this.players.values()) this.bossCheck(p), this.to(p, 'me', { hp: r2(p.hp), pw: r2(p.power), combo: p.combo, left: left(p.prof) })
+    this.bossCheck()
+    for (const p of this.players.values()) this.to(p, 'me', { hp: r2(p.hp), pw: r2(p.power), combo: p.combo, left: left(p.prof) })
   }
   // Things thrown by enemies.
   shoot(e, p, t, o, opts = {}) {
