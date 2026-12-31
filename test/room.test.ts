@@ -1,0 +1,262 @@
+import assert from "assert";
+import { __setPlayersForTest } from "../src/db.js";
+import { __mockPlatform } from "../src/platform/boxity.js";
+import { __setKnobs } from "../src/platform/events.js";
+import { ROOM_MAX_CLIENTS } from "../src/constants.js";
+import { ROOM, RULES_VERSION, TICK } from "../src/shared/balance.js";
+import { newProfile } from "../src/shared/economy.js";
+import { readSnapshot } from "../src/shared/stage.js";
+import { fakePlayers, sleep } from "./fakePlayers.js";
+import { testServer } from "./server.js";
+
+// Tokens look like "token-<id>"; anything else is refused, like the platform does.
+const carried: Record<string, string[]> = {};
+__mockPlatform({
+  token: async (t) => (t.startsWith("token-") ? { id: t.slice(6), name: `Name ${t.slice(6)}`, outfitKey: "", carriedFrom: carried[t.slice(6)] ?? [] } : null),
+  reward: async (t) => (t.startsWith("reward:") ? { valid: true, placement: t.split(":")[1], userId: null } : null),
+});
+
+describe("game room", function () {
+  let server: any;
+  before(async () => (server = await testServer()));
+  afterEach(() => {
+    __setPlayersForTest(null);
+    __setKnobs({});
+  });
+  const room = () => server.createRoom("game", {});
+  async function enter(r: any, token = "", extra: any = {}) {
+    const c: any = await server.connectTo(r, { rules: RULES_VERSION, token, ...extra });
+    c.inbox = [] as [string, any][];
+    c.onMessage("*", (t: string, d: any) => c.inbox.push([t, d]));
+    c.got = (t: string) => c.inbox.filter((m: any) => m[0] === t).map((m: any) => m[1]);
+    return c;
+  }
+  const until = async (fn: () => any, ms = 4000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (fn()) return;
+    assert.fail("timed out: " + fn.toString());
+  };
+  const me = (r: any, c: any) => r.stage.players.get(c.sessionId);
+  // Puts the player beside a calm ragdoll and knocks it out with fair hits.
+  async function knockOut(r: any, c: any, e = [...r.stage.enemies.values()].find((q: any) => !q.immune && !q.boss && q.st !== "ko") as any) {
+    const p = me(r, c);
+    for (let i = 0; i < 200 && e.st !== "ko"; i++) {
+      Object.assign(p, { x: e.x + 1, z: e.z, next: 0, hp: 200, safe: 1e9 });
+      r.stage.tickN++;
+      r.stage.message(c.sessionId, "hit", { k: "f", mv: "hard", e: e.id, part: "body", dx: -1, dz: 0 });
+      p.budget = 20;
+    }
+    assert.equal(e.st, "ko");
+    return e;
+  }
+
+  it("the room size matches the shared rules", () => assert.equal(ROOM_MAX_CLIENTS, ROOM.maxClients));
+
+  it("sixteen clients share one restaurant, the seventeenth does not fit", async () => {
+    const r = await room();
+    const cs = [];
+    for (let i = 0; i < 16; i++) cs.push(await enter(r));
+    await until(() => cs.every((c) => c.got("s").length > 3));
+    const s = readSnapshot(new Uint8Array(cs[3].got("s").at(-1)));
+    assert.equal(s.p.length, 15);
+    assert.equal(r.stage.players.size, 16);
+    assert.ok(cs[0].got("world")[0].enemies.length >= 40);
+    await assert.rejects(enter(r));
+  });
+
+  it("a knockout counts for everybody who did a fair share, and for nobody else", async () => {
+    const r = await room();
+    const a = await enter(r);
+    const b = await enter(r);
+    const c = await enter(r);
+    await until(() => me(r, c));
+    const e: any = [...r.stage.enemies.values()].find((q: any) => !q.immune && !q.boss);
+    r.stage.toughen(e, me(r, a));
+    e.by.set(b.sessionId, e.hpMax * 0.4);
+    await knockOut(r, a, e);
+    assert.deepEqual([a, b, c].map((x) => me(r, x).prof.run.normals), [89, 89, 90]);
+    await until(() => a.got("count").length && b.got("count").length);
+    assert.equal(c.got("count").length, 0);
+  });
+
+  it("identity comes from the platform only: forged ids and tokens are guests", async () => {
+    const db = fakePlayers([{ _id: "victim", profile: { ...newProfile(1), cash: 777, earned: 777 } }]);
+    __setPlayersForTest(db);
+    const r = await room();
+    const bad = await enter(r, "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ2aWN0aW0ifQ.", { userId: "victim", uid: "victim", name: "victim" });
+    await until(() => me(r, bad) && bad.got("hello").length);
+    assert.equal(bad.got("hello")[0].uid, "");
+    assert.equal(me(r, bad).prof.cash, 0);
+    assert.match(me(r, bad).name, /^Guest/);
+    const good = await enter(r, "token-victim");
+    await until(() => me(r, good));
+    assert.equal(me(r, good).prof.cash, 777);
+  });
+
+  it("a client with other rules is refused", async () => {
+    const r = await room();
+    await assert.rejects(enter(r, "", { rules: 0 }));
+  });
+
+  it("forged and impossible messages change nothing", async () => {
+    const r = await room();
+    const c = await enter(r);
+    await until(() => me(r, c));
+    const p = me(r, c);
+    const before = structuredClone(p.prof);
+    const far: any = [...r.stage.enemies.values()].find((e: any) => Math.hypot(e.x - p.x, e.z - p.z) > 15 && !e.immune);
+    for (const [t, m] of [
+      ["profile", { cash: 1e9 }], ["count", { left: 0 }], ["act", { do: "weapon", id: "flamethrower" }], ["act", { do: "power", id: "nuke", price: 0 }], ["act", null], ["act", "x"],
+      ["hit", { k: "f", mv: "hard", e: far.id, part: "head", dmg: 9999 }], ["hit", { k: "w", e: far.id }], ["hit", { k: "t", o: 5, e: far.id, spd: 1e9 }], ["hit", { k: "x", e: far.id, dmg: 1e9 }],
+      ["grab", { o: 3 }], ["use", { id: "nuke" }], ["power", {}], ["revive", { token: "nonsense" }], ["revive", { token: "reward:shop:1" }], ["double", { token: "reward:revive:9" }], ["video", { id: "nuke", token: "reward:revive:3" }],
+      ["pose", { x: NaN, z: "a", y: 1e9 }], ["rest", { l: [[far.id, 0, 0, 0]] }], ["smash", { o: 1 }], ["back", {}], ["run", { night: true }],
+    ] as any[]) c.send(t, m);
+    await sleep(300);
+    assert.equal(far.hits, 0);
+    for (const k of ["cash", "earned", "own", "powers", "run"] as const) {
+      const now = structuredClone((p.prof as any)[k]);
+      const was = structuredClone((before as any)[k]);
+      if (k === "run") now.time = was.time = 0;
+      assert.deepEqual(now, was, k);
+    }
+    // Running faster than allowed puts the player back.
+    const x = p.x;
+    for (let i = 0; i < 6; i++) c.send("pose", { x: p.x + 20, z: p.z, y: 0 });
+    await until(() => c.got("fix").length);
+    assert.ok(Math.abs(p.x - x) < 14);
+  });
+
+  it("saves the count after a knockout, restores it, and the newest connection owns it", async () => {
+    const db = fakePlayers();
+    __setPlayersForTest(db);
+    const r = await room();
+    const a = await enter(r, "token-u1");
+    await until(() => me(r, a));
+    await knockOut(r, a);
+    await until(() => db.docs.get("u1")?.profile?.run?.normals === 89, 5000);
+    await a.leave();
+    const r2 = await room();
+    const b = await enter(r2, "token-u1");
+    await until(() => me(r2, b));
+    assert.equal(me(r2, b).prof.run.normals, 89);
+    const r3 = await room();
+    const c = await enter(r3, "token-u1");
+    await until(() => me(r3, c));
+    me(r2, b).prof.cash = 1e6;
+    r2.stage.dirty(me(r2, b));
+    await until(() => b.got("notice").length, 5000);
+    assert.notEqual(db.docs.get("u1").profile.cash, 1e6);
+  });
+
+  it("never lets a player in when the save cannot be read", async () => {
+    const db = fakePlayers([{ _id: "u2", profile: { cash: 5 } }]);
+    db.fail = true;
+    __setPlayersForTest(db);
+    await assert.rejects(enter(await room(), "token-u2"));
+    assert.equal(db.docs.get("u2").profile.cash, 5);
+  });
+
+  it("a guest save moves into a fresh account exactly once, and signing in mid-session keeps the count", async () => {
+    const g = newProfile(1);
+    g.earned = g.cash = 300;
+    __setPlayersForTest(fakePlayers([{ _id: "g1", profile: g }]));
+    carried.new1 = carried.new2 = ["g1"];
+    const r = await room();
+    const a = await enter(r, "token-new1");
+    const b = await enter(r, "token-new2");
+    await until(() => me(r, a) && me(r, b));
+    assert.deepEqual([me(r, a).prof.cash, me(r, b).prof.cash], [300, 0]);
+    const c = await enter(r);
+    await until(() => me(r, c));
+    await knockOut(r, c);
+    c.send("identify", { token: "token-u7" });
+    await until(() => c.got("hello").length === 2 && me(r, c));
+    assert.equal(c.got("hello")[1].uid, "u7");
+    assert.equal(me(r, c).prof.run.normals, 89);
+  });
+
+  it("a dropped connection comes back to the same place", async () => {
+    const r = await room();
+    const c = await enter(r);
+    await until(() => me(r, c));
+    const p = me(r, c);
+    p.x = 4;
+    p.z = 12;
+    const token = c.reconnectionToken;
+    const sid = c.sessionId;
+    c.reconnection && (c.reconnection.enabled = false);
+    c.connection.close(4010);
+    await until(() => r.stage.players.get(sid)?.away);
+    const back = await server.sdk.reconnect(token);
+    const seen: any[] = [];
+    back.onMessage("*", (t: string, d: any) => seen.push([t, d]));
+    await until(() => seen.some((s) => s[0] === "world"));
+    const w = seen.find((s) => s[0] === "world")[1];
+    assert.deepEqual([w.x, w.z], [4, 12]);
+    assert.equal(r.stage.players.get(sid).away, false);
+    back.leave();
+  });
+
+  it("knockout, return and revive: a video counts once and only for this placement", async () => {
+    const r = await room();
+    const c = await enter(r);
+    await until(() => me(r, c));
+    const p = me(r, c);
+    const out = () => ((p.safe = -1), r.stage.hurt(p, 999, null, "hit", 0, 0));
+    p.x = 5;
+    out();
+    await until(() => c.got("out").length);
+    c.send("revive", { token: "reward:other:1" });
+    await until(() => c.got("reviveNo").length === 1);
+    c.send("revive", { token: "reward:revive:1" });
+    await until(() => c.got("backin").length === 1);
+    assert.ok(Math.abs(p.x - 5) < 0.1 && p.hp > 100);
+    out();
+    c.send("revive", { token: "reward:revive:1" });
+    await until(() => c.got("reviveNo").length === 2);
+    assert.equal(p.st, "out");
+  });
+
+  it("the Cash of a finished run is doubled once, and one extra spin a day is given", async () => {
+    const r = await room();
+    const c = await enter(r);
+    await until(() => me(r, c));
+    const p = me(r, c);
+    p.lastRun = { cash: 500, doubled: false };
+    c.send("double", { token: "reward:double-run:1" });
+    await until(() => c.got("doubled").length === 1);
+    c.send("double", { token: "reward:double-run:2" });
+    await until(() => c.got("doubled").length === 2);
+    assert.equal(p.prof.cash, 500);
+    for (const i of [1, 2]) c.send("spinAd", { token: `reward:extra-spin:${i}` });
+    await until(() => c.got("spinAdded").length === 2);
+    assert.equal(p.prof.spin.extra, 1);
+  });
+
+  it("event knobs multiply rewards, reach every client, and wild values are dropped", async () => {
+    const r = await room();
+    const c = await enter(r);
+    await until(() => me(r, c));
+    for (const k of [{ cashMultiplier: 1, launchPower: 0.5, gravity: 0.4 }, { cashMultiplier: 3, launchPower: 2.5, gravity: 1.5, gooColor: "#00ff00" }]) {
+      __setKnobs(k);
+      const before = me(r, c).prof.cash;
+      r.stage.cash(me(r, c), 50);
+      assert.equal(me(r, c).prof.cash - before, 50 * k.cashMultiplier);
+    }
+    __setKnobs({ cashMultiplier: 99, gooColor: "javascript:" });
+    await until(() => c.got("knobs").length === 3);
+    assert.deepEqual([c.got("knobs")[2].values.cashMultiplier, c.got("knobs")[2].values.gooColor], [1, "#a24bf0"]);
+  });
+
+  it("a shutdown saves everybody and sends them on", async () => {
+    const db = fakePlayers();
+    __setPlayersForTest(db);
+    const r = await room();
+    const c = await enter(r, "token-u9");
+    await until(() => me(r, c));
+    await knockOut(r, c);
+    void r.onBeforeShutdown();
+    await until(() => c.got("moving").length);
+    assert.equal(db.docs.get("u9").profile.stats.kos, 1);
+    assert.ok(TICK > 0);
+  });
+});
