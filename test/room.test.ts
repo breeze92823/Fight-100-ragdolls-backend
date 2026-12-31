@@ -236,6 +236,22 @@ describe("game room", function () {
     back.leave();
   });
 
+  it("a crate, a key and a pack are paid once and saved, also with double taps and a lost line", async () => {
+    const db = fakePlayers([{ _id: "u5", profile: { ...newProfile(1), cash: 11500, earned: 11500, keys: 1, welcome: 1 } }]);
+    __setPlayersForTest(db);
+    const r = await room();
+    const c = await enter(r, "token-u5", {}, true);
+    await until(() => r.venue.seats.get(c.sessionId));
+    for (let i = 0; i < 3; i++) c.send("act", { do: "crate" });
+    for (let i = 0; i < 3; i++) c.send("act", { do: "pack", id: "pro" });
+    c.send("act", { do: "class", id: "landlord" });
+    c.connection.close(4010); // gone before any answer
+    await until(() => db.docs.get("u5").profile?.classes?.length === 2, 5000);
+    const p = db.docs.get("u5").profile;
+    assert.deepEqual([p.keys, p.cash, p.packs, p.cls], [3, 4000, ["pro"], "brawler"]);
+    assert.deepEqual([p.powers.nuke, p.powers.blackhole], [1, 1]);
+  });
+
   it("a leader whose line drops frees the door and comes back to the hub", async () => {
     const r = await room();
     const c = await enter(r, "", {}, true);

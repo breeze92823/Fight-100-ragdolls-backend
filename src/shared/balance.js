@@ -1,5 +1,5 @@
 // Every number of the game rules. Read by the browser and the server.
-export const RULES_VERSION = 3 // 2: the hub, several fights in one room; 3: doors, difficulty, saved runs
+export const RULES_VERSION = 4 // 2: the hub, several fights in one room; 3: doors, difficulty, saved runs; 4: classes, keys, levels
 export const TICK = 1 / 15 // s per stage step
 // setup = s a leader may think, wait = s others may join, doors = s from "go" until everybody is inside
 // fight = players in one fight, bays = garage doors in the hub, hubStep = s per hub step

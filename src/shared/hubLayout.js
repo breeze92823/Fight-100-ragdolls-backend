@@ -9,14 +9,14 @@ const wall = (axis, at, a, b, sides) => ({ axis, at, a, b, sides, gaps: [] })
 // Every stand: the solid parts players walk round ([x, z, width, depth, height]), the ring in which
 // E / USE works. open = the window it opens today.
 export const HUB_STANDS = [
-  { id: 'crate', name: 'CLASS CRATE', color: '#f0a020', solid: [[-12.8, -10.2, 2.4, 2.4, 2]], ring: [-12.8, -10.2, 1.9] },
-  { id: 'showcase', name: 'THE LANDLORD', color: '#2fbf6b', solid: [[12.8, -10.2, 1.8, 1.8, 0.4]], ring: [12.8, -10.2, 1.9] },
-  { id: 'class', name: 'YOUR CLASS', color: '#f08a1c', solid: [[-16.65, -3.2, 0.5, 5.6, 4.7], [-15.3, -3.2, 1.4, 1.4, 0.4]], ring: [-14.2, -3.2, 2] },
+  { id: 'crate', name: 'CLASS CRATE', color: '#f0a020', solid: [[-12.8, -10.2, 2.4, 2.4, 2]], ring: [-12.8, -10.2, 1.9], open: ['crate', ''] },
+  { id: 'showcase', name: 'THE LANDLORD', color: '#2fbf6b', solid: [[12.8, -10.2, 1.8, 1.8, 0.4]], ring: [12.8, -10.2, 1.9], open: ['classes', 'landlord'] },
+  { id: 'class', name: 'YOUR CLASS', color: '#f08a1c', solid: [[-16.65, -3.2, 0.5, 5.6, 4.7], [-15.3, -3.2, 1.4, 1.4, 0.4]], ring: [-14.2, -3.2, 2], open: ['classes', ''] },
   { id: 'weapons', name: 'WEAPONS', color: '#2f8cff', solid: [[16.65, -3.2, 0.5, 5.6, 4.7], [15.3, -3.2, 0.9, 0.9, 1]], ring: [14.2, -3.2, 2], open: ['shop', 'weapons'] },
   { id: 'spin', name: 'DAILY SPIN', color: '#22b35a', solid: [[-15.7, 7, 2.2, 4.4, 3.2]], ring: [-12.9, 7, 1.9], open: ['star', 'spin'] },
   { id: 'shop', name: 'SHOP', color: '#e0304a', solid: [[15.6, 7, 2.6, 6, 3.2]], ring: [12.9, 7, 1.9], open: ['shop', ''] },
   { id: 'event', name: 'NEXT MAP: COMING SOON', color: '#d8343c', solid: [[-6, 7.2, 2.2, 2.2, 2.6]], ring: [-6, 7.2, 1.9] },
-  { id: 'packs', name: 'PACKS', color: '#b04ad8', solid: [[6, 7.2, 2.2, 2.2, 1]], ring: [6, 7.2, 1.9] },
+  { id: 'packs', name: 'PACKS', color: '#b04ad8', solid: [[6, 7.2, 2.2, 2.2, 1]], ring: [6, 7.2, 1.9], open: ['packs', ''] },
   { id: 'b-kos', name: 'KNOCKOUTS', color: '#c79a1e', solid: [[-6.6, 12.75, 2.8, 0.4, 3.4]] },
   { id: 'b-week', name: 'THIS WEEK', color: '#c79a1e', solid: [[-3.4, 12.75, 2.8, 0.4, 3.4]] },
   { id: 'b-teeth', name: 'TEETH', color: '#c79a1e', solid: [[3.4, 12.75, 2.8, 0.4, 3.4]] },

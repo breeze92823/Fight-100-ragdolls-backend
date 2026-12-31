@@ -2,7 +2,9 @@
 // book, daily rewards, the free spin, the free gift. Pure functions on a plain object. Everything is
 // bought with Cash earned by playing. Nothing costs premium currency.
 import { CASH, GIFT_AFTER, KNUCKLES_KOS, LEVELS, PRICES } from './balance.js'
+import { CLASSES, crateOdds, KEY_CASH, KEY_PRICE, keysBetween, levelOf, openCrate, XP } from './classes.js'
 import { MAPS } from './maps.js'
+import { eventNow, PACKS } from './offers.js'
 import { OBJ, PLACEABLE, SETS, setItems } from './objects.js'
 import { hash01 } from './rng.js'
 
@@ -22,13 +24,13 @@ export const POWERUPS = {
   blackhole: { name: 'Black Hole', price: PRICES.blackhole, text: 'Pulls everybody in. Finishes up to 3 weak ragdolls.' },
   nuke: { name: 'Nuke', price: PRICES.nuke, text: 'Flattens the area. Finishes up to 5 weak ragdolls.' },
 }
-const C = (kind, list) => Object.fromEntries(list.map(([id, name, price, v]) => [id, { id, kind, name, price, v }]))
+const C = (kind, list) => Object.fromEntries(list.map(([id, name, price, v, ev]) => [id, { id, kind, name, price, v, ev }])) // ev = only from the bundle of that event
 export const COSMETICS = {
-  gloves: C('gloves', [['none', 'Bare Hands', 0, '#f6eec0'], ['red', 'Boxing Red', 800, '#e0262b'], ['blue', 'Ocean Blue', 800, '#2f7bff'], ['lime', 'Slime Green', 1500, '#7ee03a'], ['pink', 'Bubblegum', 1500, '#ff7cc4'], ['black', 'Midnight', 3000, '#2a2c38'], ['gold', 'Solid Gold', 9000, '#ffc531']]),
-  goo: C('goo', [['purple', 'Grape', 0, '#a24bf0'], ['green', 'Slime', 1000, '#5fd13a'], ['blue', 'Blueberry', 1000, '#3b8dff'], ['pink', 'Strawberry', 1000, '#ff5fa8'], ['orange', 'Marmalade', 1800, '#ff9a1f'], ['rainbow', 'Party Mix', 7000, 'rainbow']]),
-  koFx: C('koFx', [['stars', 'Stars', 0, 'stars'], ['confetti', 'Confetti', 1200, 'confetti'], ['feathers', 'Feathers', 2000, 'feathers'], ['coins', 'Coin Shower', 3500, 'coins'], ['fireworks', 'Fireworks', 6000, 'fireworks']]),
+  gloves: C('gloves', [['none', 'Bare Hands', 0, '#f6eec0'], ['red', 'Boxing Red', 800, '#e0262b'], ['blue', 'Ocean Blue', 800, '#2f7bff'], ['lime', 'Slime Green', 1500, '#7ee03a'], ['pink', 'Bubblegum', 1500, '#ff7cc4'], ['black', 'Midnight', 3000, '#2a2c38'], ['gold', 'Solid Gold', 9000, '#ffc531'], ['mittens', 'Mittens', 0, '#dff1ff', 'winter']]),
+  goo: C('goo', [['purple', 'Grape', 0, '#a24bf0'], ['green', 'Slime', 1000, '#5fd13a'], ['blue', 'Blueberry', 1000, '#3b8dff'], ['pink', 'Strawberry', 1000, '#ff5fa8'], ['orange', 'Marmalade', 1800, '#ff9a1f'], ['rainbow', 'Party Mix', 7000, 'rainbow'], ['frost', 'Frost', 0, '#8fdcff', 'winter']]),
+  koFx: C('koFx', [['stars', 'Stars', 0, 'stars'], ['confetti', 'Confetti', 1200, 'confetti'], ['feathers', 'Feathers', 2000, 'feathers'], ['coins', 'Coin Shower', 3500, 'coins'], ['fireworks', 'Fireworks', 6000, 'fireworks'], ['snow', 'Snow', 0, 'snow', 'winter']]),
   finisher: C('finisher', [['classic', 'Big Swing', 0, 'classic'], ['uppercut', 'Rocket Uppercut', 2500, 'uppercut'], ['spin', 'Whirlwind', 4000, 'spin'], ['slam', 'Table Slam', 6500, 'slam']]),
-  hat: C('hat', [['none', 'No Hat', 0, ''], ['party', 'Party Hat', 600, 'partyhat'], ['chef', 'Chef Hat', 1400, 'chefhat'], ['pot', 'Pot Helmet', 2200, 'pot'], ['crown', 'Diner Crown', 10000, 'crown']]),
+  hat: C('hat', [['none', 'No Hat', 0, ''], ['party', 'Party Hat', 600, 'partyhat'], ['chef', 'Chef Hat', 1400, 'chefhat'], ['pot', 'Pot Helmet', 2200, 'pot'], ['crown', 'Diner Crown', 10000, 'crown'], ['santa', 'Winter Hat', 0, 'santa', 'winter']]),
 }
 export const DAILY = [
   { cash: 300 }, { cash: 450 }, { power: 'blackhole' }, { cash: 700 }, { spin: 1 }, { cash: 1000 }, { power: 'nuke', cash: 800 },
@@ -97,7 +99,7 @@ export function pickRun(p, map, level) {
 }
 export function newProfile(now = Date.now()) {
   return {
-    v: 1, cash: 0, earned: 0, run: newRun(), runs: {}, cleared: {}, own: ['nunchucks'], weapon: 'nunchucks', knuckles: false, powers: { nuke: 0, blackhole: 0 },
+    v: 1, cash: 0, earned: 0, run: newRun(), runs: {}, cleared: {}, xp: 0, keys: 0, welcome: 0, classes: ['brawler'], cls: 'brawler', packs: [], own: ['nunchucks'], weapon: 'nunchucks', knuckles: false, powers: { nuke: 0, blackhole: 0 },
     cos: { gloves: ['none'], goo: ['purple'], koFx: ['stars'], finisher: ['classic'], hat: ['none'] }, eq: { gloves: 'none', goo: 'purple', koFx: 'stars', finisher: 'classic', hat: 'none' },
     book: {}, sets: [], chal: { i: 0, n: 0, kinds: [] }, day: { d: 0, n: [0, 0, 0], done: [0, 0, 0], kinds: [] }, daily: { day: 0, last: -1 }, spin: { free: 1, d: -1, extra: 0 },
     gift: { t: 0, n: 0 }, stats: { kos: 0, teeth: 0, clears: 0, bosses: 0, play: 0, outs: 0, combo: 0, far: 0, multi: 0, fastest: 0, fanKos: 0, nightClears: 0, strike: 0, week: 0 },
@@ -153,6 +155,13 @@ export function readProfile(raw, now = Date.now()) {
     if (n > 0) p.cleared[runKey('restaurant', 1)] = n
   }
   if (raw.video && typeof raw.video === 'object') for (const [k, v] of Object.entries(raw.video).slice(0, 20)) if (/^[a-z0-9-]{1,32}$/.test(k)) p.video[k] = Math.floor(num(v, 0, 99))
+  // Levels came later: older saves get the XP their knockouts would have given.
+  p.xp = Number.isFinite(raw.xp) ? Math.floor(num(raw.xp)) : Math.floor(p.stats.kos * XP.ko + p.stats.bosses * (XP.boss - XP.ko) + p.stats.clears * XP.clear)
+  p.keys = Math.floor(num(raw.keys, 0, 999))
+  p.welcome = raw.welcome ? 1 : 0
+  if (Array.isArray(raw.classes)) for (const c of raw.classes) if (Object.hasOwn(CLASSES, c) && !p.classes.includes(c)) p.classes.push(c)
+  if (p.classes.includes(raw.cls)) p.cls = raw.cls
+  if (Array.isArray(raw.packs)) p.packs = [...new Set(raw.packs.filter((k) => typeof k === 'string' && /^[a-z0-9-]{1,24}$/.test(k)))].slice(0, 60)
   p.boost = num(raw.boost, 0, 86400)
   p.seen = num(raw.seen, now, 1e15)
   p.tut = num(raw.tut, 0, 99)
@@ -170,6 +179,25 @@ export function reward(p, amount, mul = 1) {
   return n
 }
 
+// XP for knockouts and clears. Returns { level, keys } when a level was reached, else null.
+export function gainXp(p, n) {
+  const was = levelOf(p.xp).level
+  p.xp += n
+  const { level } = levelOf(p.xp)
+  if (level === was) return null
+  const keys = keysBetween(was, level)
+  p.keys += keys
+  return { level, keys }
+}
+// The key everybody gets on the first way back from a fight
+export function welcomeKey(p) {
+  if (p.welcome || !p.stats.kos) return false
+  p.welcome = 1
+  p.keys++
+  return true
+}
+// How others see what was bought here
+export const lookOf = (p) => ({ ...p.eq, cls: p.cls })
 export const challenge = (p) => CHALLENGES[p.chal.i % CHALLENGES.length]
 // Counts something that happened. Returns finished goals: [{ kind: 'chal' | 'day', text, cash }]
 export function progress(p, ev, n = 1, day = 0, kind = '') {
@@ -258,11 +286,70 @@ export function act(p, m, now = Date.now(), rnd = Math.random) {
       const c = COSMETICS[m.kind]?.[m.id]
       if (!c) return 'unknown'
       if (!p.cos[m.kind].includes(m.id)) {
+        if (c.ev) return 'event'
         const no = pay(c.price)
         if (no) return no
         p.cos[m.kind].push(m.id)
       }
       p.eq[m.kind] = m.id
+      return ''
+    }
+    case 'class': {
+      const c = Object.hasOwn(CLASSES, m.id) && CLASSES[m.id]
+      if (!c) return 'unknown'
+      if (!p.classes.includes(m.id)) {
+        const no = pay(c.price)
+        if (no) return no
+        p.classes.push(m.id)
+      }
+      p.cls = m.id
+      return ''
+    }
+    case 'key': {
+      if (!crateOdds(p.classes).length) return 'owned'
+      if (p.keys >= 999) return 'full'
+      const no = pay(KEY_PRICE)
+      if (!no) p.keys++
+      return no
+    }
+    // A key nobody needs any more
+    case 'keycash':
+      if (crateOdds(p.classes).length) return 'unknown'
+      if (p.keys < 1) return 'key'
+      p.keys--
+      p.cash += KEY_CASH
+      return ''
+    case 'crate': {
+      if (!crateOdds(p.classes).length) return 'owned'
+      if (p.keys < 1) return 'key'
+      p.keys--
+      const id = openCrate(p.classes, rnd)
+      p.classes.push(id)
+      m.got = { cls: id }
+      return ''
+    }
+    case 'pack': {
+      const k = Object.hasOwn(PACKS, m.id) && PACKS[m.id]
+      if (!k) return 'unknown'
+      if (p.packs.includes(m.id) || (k.weapon && p.own.includes(k.weapon))) return 'owned'
+      const no = pay(k.price)
+      if (no) return no
+      p.packs.push(m.id)
+      p.keys = Math.min(999, p.keys + (k.keys ?? 0))
+      if (k.weapon) give(p, { weapon: k.weapon })
+      for (const w of k.power ?? []) give(p, { power: w })
+      return ''
+    }
+    case 'event': {
+      const e = eventNow(now)
+      if (!e || e.id !== m.id) return 'over'
+      if (e.items.every(([kind, id]) => p.cos[kind].includes(id))) return 'owned'
+      const no = pay(e.price)
+      if (no) return no
+      for (const [kind, id] of e.items) {
+        if (!p.cos[kind].includes(id)) p.cos[kind].push(id)
+        p.eq[kind] = id
+      }
       return ''
     }
     case 'daily': {

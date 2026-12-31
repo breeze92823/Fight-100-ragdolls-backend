@@ -2,6 +2,7 @@
 // hit at once. "Random" results come from a hash of the enemy and its hit number, so both agree.
 import { CLASS, COMBO, CRIT_EVERY, CRIT_MUL, DOWN_MUL, ENEMY, HARD_MUL, KD_FORCE, lv, MOVES, OWNED, PART_MUL, SIDE_MUL } from './balance.js'
 import { EFFECTS, OBJ } from './objects.js'
+import { hitBonus } from './classes.js'
 import { hash01 } from './rng.js'
 
 export const PARTS = ['head', 'body', 'armL', 'armR', 'legL', 'legR']
@@ -52,6 +53,7 @@ export function resolveHit(e, hit) {
       force *= 1.35
     }
   }
+  dmg *= hitBonus(hit.cls, hit)
   const n = (e.hits ?? 0) + 1
   const crit = hit.k !== 'x' && hash01(e.id, n, 7) < 1 / CRIT_EVERY
   if (hit.k !== 'x') {

@@ -2,7 +2,7 @@
 // and moves players between places; their profile belongs to the seat, so nothing is lost on the way.
 // The server runs one per room, the browser runs one when it plays alone.
 import { ROOM } from './balance.js'
-import { pickRun, unlocked } from './economy.js'
+import { pickRun, unlocked, welcomeKey } from './economy.js'
 import { Hub } from './hub.js'
 import { HUB_BAYS } from './hubLayout.js'
 import { RESTAURANT } from './layout.js'
@@ -202,7 +202,9 @@ export class Venue {
     from.leave(seat.id)
     from.waitT = 0
     this.sweep()
+    const key = welcomeKey(seat.prof)
     this.put(seat, this.hub)
+    if (key) this.io.save?.(seat.id), this.io.send(seat.id, 'gotkey', { n: 1 })
     this.tellBays()
   }
   // max = players this fight may hold, lv = its level of difficulty

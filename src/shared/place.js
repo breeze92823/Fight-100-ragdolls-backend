@@ -1,7 +1,7 @@
 // What the hub and a fight have in common: the players in it, checked movement, buying, emotes,
 // shoving. A place knows nothing about sockets or saves; `io` does (see venue.js).
 import { PLAYER, TICK } from './balance.js'
-import { act } from './economy.js'
+import { act, lookOf } from './economy.js'
 import { rng } from './rng.js'
 
 const PI2 = Math.PI * 2
@@ -103,15 +103,24 @@ export class Place {
   m_emote(p, m) {
     this.all('emote', { id: p.id, k: String(m.id ?? '').slice(0, 40), on: m.on !== false })
   }
+  // What this place does not allow
+  refuse() {
+    return ''
+  }
   // Shop, daily reward, spin, gift: the same everywhere.
   m_act(p, m) {
     if (m.do === 'tut') return (p.prof.tut = Math.max(p.prof.tut, num(m.n) | 0)), this.dirty(p)
     const q = { do: String(m.do ?? ''), id: String(m.id ?? ''), kind: String(m.kind ?? '') }
-    const why = act(p.prof, q, this.now(), this.r)
+    // A double tap never opens two crates or buys two keys.
+    if (q.do === 'crate' || q.do === 'key' || q.do === 'keycash') {
+      if (this.now() - (p.lastBuy ?? 0) < 400) return
+      p.lastBuy = this.now()
+    }
+    const why = this.refuse(q) || act(p.prof, q, this.now(), this.r)
     if (why) return this.to(p, 'no', { why, do: q.do, id: q.id })
     if (p.prof.fix) this.fixOwn(p), delete p.prof.fix
     if (q.do === 'weapon' && p.own) this.all('phold', { id: p.id, o: -1, w: p.prof.weapon })
-    if (q.do === 'cosmetic') this.all('peq', { id: p.id, eq: p.prof.eq })
+    if (q.do === 'cosmetic' || q.do === 'class' || q.do === 'event') this.all('peq', { id: p.id, eq: lookOf(p.prof) })
     this.dirty(p)
     this.to(p, 'acted', { do: q.do, id: q.id, kind: q.kind, got: q.got })
     this.sendProfile(p)

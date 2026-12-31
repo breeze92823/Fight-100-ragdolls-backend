@@ -1,6 +1,7 @@
 // The hub: players walk about, see each other, buy things. Nobody can be hurt here. Same interface as
 // Stage, but it only sends players who moved.
 import { GIFT_AFTER, ROOM } from './balance.js'
+import { lookOf } from './economy.js'
 import { HUB, hubSpawn } from './hubLayout.js'
 import { Place, r2, writePlayer } from './place.js'
 
@@ -23,7 +24,7 @@ export class Hub extends Place {
     this.all('leave', { id })
   }
   pInfo(p) {
-    return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: 0, weapon: p.prof.weapon, eq: p.prof.eq, st: 'play' }
+    return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: 0, weapon: p.prof.weapon, eq: lookOf(p.prof), st: 'play' }
   }
   sendAll(p) {
     this.to(p, 'world', { place: 'hub', w: p.w, you: p.id, n: p.n, x: r2(p.x), y: r2(p.y), z: r2(p.z), a: r2(p.a), hp: 200, st: 'play', hold: 0, t: r2(this.t), players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pInfo(q)), enemies: [], objs: [], food: [], zones: [], event: '', bays: this.bays() })

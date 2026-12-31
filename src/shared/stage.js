@@ -5,7 +5,8 @@
 // Out: io.send(playerId, type, data)   events and snapshots; io.save(playerId) = profile changed
 import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
-import { bookKo, BOSS_COUNT, challenge, DAY, left, newRun, pickRun, progress, reward, runKey, unlocked } from './economy.js'
+import { cashBonus, maxHp, powerBonus, XP } from './classes.js'
+import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, newRun, pickRun, progress, reward, runKey, unlocked } from './economy.js'
 import { EFFECTS, OBJ, OBJ_IDS } from './objects.js'
 import { Nav } from './nav.js'
 import { hash01 } from './rng.js'
@@ -61,7 +62,7 @@ export class Stage extends Place {
     const p = {
       id, uid, name, look, keep, w, prof: profile, friends: new Set(friends), n: 0,
       x: s.x + ((k % 4) - 1.5) * 0.9, y: 0, z: s.z - Math.floor(k / 4) * 0.8, a: s.a, pitch: 0, fl: 0, room: this.L.roomAt(s.x, s.z),
-      hp: PLAYER.hp, hurtT: -99, hitT: -99, st: 'play', outT: 0, safe: this.t + PLAYER.safe, combo: 0, comboT: -9, power: 0,
+      hp: maxHp(profile), frac: 0, hurtT: -99, hitT: -99, st: 'play', outT: 0, safe: this.t + PLAYER.safe, combo: 0, comboT: -9, power: 0,
       hold: 0, own: false, ownDur: keep?.ownDur ?? 1, ownBack: keep?.ownBack ? this.t + secs(keep.ownBack) : 0, lastRun: keep?.lastRun ?? null, owed: keep?.owed ?? false, holdE: 0, block: 0, rtt: 0.05, moveT: this.t, next: 0, swing: 0, swingN: 0, swingT: -9, budget: 6, att: new Set(), aggro: 0,
       cd: { nuke: this.t + secs(keep?.nuke ?? 0), blackhole: this.t + secs(keep?.blackhole ?? 0) }, thrown: new Map(), away: false, awayT: 0, holdT: 0, held: 0, lastSave: 0, streak: 0, cakeT: 0,
     }
@@ -73,7 +74,7 @@ export class Stage extends Place {
     return p
   }
   pInfo(p) {
-    return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: p.own ? -1 : p.hold, weapon: p.prof.weapon, eq: p.prof.eq, st: p.st, left: left(p.prof) }
+    return { id: p.id, n: p.n, uid: p.uid, name: p.name, look: p.look, x: r2(p.x), z: r2(p.z), y: r2(p.y), a: r2(p.a), hold: p.own ? -1 : p.hold, weapon: p.prof.weapon, eq: lookOf(p.prof), st: p.st, left: left(p.prof) }
   }
   eInfo(e) {
     return { id: e.id, role: e.role, seed: e.seed, boss: e.boss, name: e.name, hp: r2(e.hp), hpMax: r2(e.hpMax), segs: e.segs, inj: e.inj, teeth: e.teeth, hits: e.hits, x: r2(e.x), z: r2(e.z), y: r2(e.y), a: r2(e.a), st: e.st, hold: e.hold, act: e.st === 'calm' ? e.act : '', seat: e.st === 'calm' ? e.seat : 0, guard: e.guard, wear: e.wear, fresh: e.fresh ? 1 : 0, add: e.add ? 1 : 0, scale: e.scale, decoy: e.decoy ? 1 : 0 }
@@ -221,6 +222,7 @@ export class Stage extends Place {
     this.share(e, p)
     const was = e.st
     const hp0 = e.hp
+    if (p) hit.cls = p.prof.cls
     const r = resolveHit(e, hit)
     applyHit(e, r)
     const did = Math.max(0, hp0 - e.hp)
@@ -231,13 +233,13 @@ export class Stage extends Place {
       if (hit.k !== 'x') {
         p.combo = this.comboOf(p) + 1
         p.comboT = this.t
-        p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perHit)
+        p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perHit * powerBonus(p.prof))
         const S = p.prof.stats
         const R = p.prof.run
         if (p.combo > R.best) R.best = p.combo
         if (p.combo > S.combo) S.combo = p.combo
         if (r.part === 'head') this.goal(p, 'head')
-        if (r.lost) (S.teeth += r.lost), (R.teeth += r.lost), this.goal(p, 'teeth', r.lost), this.cash(p, r.lost * CASH.tooth)
+        if (r.lost) (S.teeth += r.lost), (R.teeth += r.lost), this.goal(p, 'teeth', r.lost), this.cash(p, r.lost * CASH.tooth, '', true)
         if (hit.o) this.goal(p, 'kind', 1, hit.o)
         if (hit.k === 't' && hit.far > Math.max(R.far, 6)) (R.far = r2(hit.far)), (S.far = Math.max(S.far, R.far))
         const tool = hit.o ?? 'fists'
@@ -421,7 +423,7 @@ export class Stage extends Place {
     P.stats.week++
     if (counts) run.kos++
     p.streak++
-    p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perKo)
+    p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perKo * powerBonus(p.prof))
     let cash = e.boss ? CASH.boss + 12 * Math.max(0, e.bossN) : counts ? CASH.ko : 6
     if (e.boss) P.stats.bosses++, this.goal(p, 'boss')
     this.goal(p, 'ko')
@@ -436,6 +438,7 @@ export class Stage extends Place {
     } else if (mine && hit.k === 'f') this.goal(p, 'fistKo')
     if (!P.knuckles && P.stats.kos >= KNUCKLES_KOS) (P.knuckles = true), this.to(p, 'got', { weapon: 'knuckles' })
     const got = this.cash(p, cash)
+    this.xp(p, e.boss ? XP.boss : XP.ko)
     this.to(p, 'count', { left: left(P), cash: got, boss: e.boss || '', total: P.cash })
     this.io.onKo?.(p, e)
     this.dirty(p)
@@ -443,7 +446,13 @@ export class Stage extends Place {
     if (counts && left(P) <= 0) this.fullClear(p)
     else this.bossCheck(p)
   }
-  cash(p, n, why = '') {
+  // why = the words shown for a trick; tooth = pays for teeth
+  cash(p, n, why = '', tooth = false) {
+    // Small bonuses add up: what is less than one $ waits for the next time.
+    p.frac = (p.frac ?? 0) + n * (cashBonus(p.prof, !!why || tooth) - 1)
+    const more = Math.floor(p.frac + 1e-9)
+    p.frac -= more
+    n += more
     const night = lv(p.prof.run.night).cash
     const got = reward(p.prof, n, this.reward() * night)
     p.prof.run.cash += got
@@ -460,6 +469,13 @@ export class Stage extends Place {
     }
     p.profT = 1
   }
+  xp(p, n) {
+    const up = this.free ? null : gainXp(p.prof, n)
+    if (up) this.to(p, 'levelup', up), (p.profT = 1)
+  }
+  refuse(q) {
+    return q.do === 'class' ? 'hub' : ''
+  }
   fullClear(p) {
     const P = p.prof
     const run = P.run
@@ -473,6 +489,7 @@ export class Stage extends Place {
     if (!P.stats.fastest || run.time < P.stats.fastest) P.stats.fastest = Math.round(run.time)
     const fav = Object.entries(run.tools).sort((a, b) => b[1] - a[1])[0]
     const res = { night: run.night, time: Math.round(run.time), kos: run.kos, best: run.best, teeth: run.teeth, fav: fav?.[0] ?? 'fists', far: run.far, multi: run.multi, outs: run.outs, stars, bonus, cash: run.cash }
+    this.xp(p, XP.clear)
     p.lastRun = { cash: run.cash, doubled: false }
     P.run = newRun(run.night, run.map)
     P.run.done = 1
@@ -994,11 +1011,11 @@ export class Stage extends Place {
     }
   }
   m_food(p, m) {
-    if (!this.playable(p) || p.hp >= PLAYER.hp) return
+    if (!this.playable(p) || p.hp >= maxHp(p.prof)) return
     const f = this.food[m.i]
     if (!f || f.back > this.t || Math.hypot(f.x - p.x, f.z - p.z) > 2.6 + p.rtt * 6) return
     f.back = f.once ? 1e9 : this.t + PLAYER.foodBack
-    p.hp = Math.min(PLAYER.hp, p.hp + PLAYER.foodHeal * (f.once ? 0.34 : 1))
+    p.hp = Math.min(maxHp(p.prof), p.hp + PLAYER.foodHeal * (f.once ? 0.34 : 1))
     this.all('food', { i: f.i, on: 0, by: p.id })
     this.to(p, 'hp', { hp: r2(p.hp), heal: 1 })
   }
@@ -1070,7 +1087,7 @@ export class Stage extends Place {
   m_back(p) {
     if (p.st !== 'out' || this.t - p.outT < PLAYER.outTime - 0.6) return
     const s = this.L.spawn
-    this.standUp(p, s.x + (this.r() - 0.5) * 2, s.z, PLAYER.hp)
+    this.standUp(p, s.x + (this.r() - 0.5) * 2, s.z, maxHp(p.prof))
     p.a = s.a
   }
   // A verified revive video: back on the spot.
@@ -1081,7 +1098,7 @@ export class Stage extends Place {
       p.owed = true // the video counted, but too late: kept for the next knockout
       return false
     }
-    this.standUp(p, p.x, p.z, PLAYER.hp * 0.75)
+    this.standUp(p, p.x, p.z, maxHp(p.prof) * 0.75)
     this.blast(p, p.x, p.z, 3.4, 14, 8)
     return true
   }
