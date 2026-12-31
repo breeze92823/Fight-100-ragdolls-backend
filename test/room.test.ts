@@ -116,6 +116,36 @@ describe("game room", function () {
     assert.deepEqual(c.got("count").map((m: any) => [m.left, m.cash]), [[99, 0]]);
   });
 
+  it("teammates see every trap, with who did it, and somebody who joins later sees how things stand", async () => {
+    const r = await room();
+    const a = await enter(r);
+    const b = await enter(r);
+    await until(() => me(r, b));
+    const S = fight(r);
+    for (const e of [...S.enemies.values()] as any[]) if (!e.boss && Math.hypot(e.x - 8, e.z + 7) < 4) S.enemies.delete(e.id);
+    Object.assign(me(r, a), { x: 8, z: -5, room: "dining", safe: 1e9 });
+    a.send("operate", { id: "d3", do: "use" });
+    await until(() => b.got("door").length);
+    assert.deepEqual([b.got("door")[0].i, b.got("door")[0].s, b.got("door")[0].by], [3, 1, a.sessionId]);
+    const e: any = S.makeEnemy({ role: "guest", x: 7, z: -4 });
+    e.st = "dazed";
+    e.until = 1e9;
+    S.traps.pin(me(r, a), e, S.spawnObj("table", 7, 0, -4));
+    await until(() => b.got("trap").length);
+    assert.deepEqual([b.got("trap")[0].k, b.got("trap")[0].by], ["table", a.sessionId]);
+    const c = await enter(r);
+    const w = c.got("world").at(-1).traps;
+    assert.equal(w.d[3][0], 1);
+    assert.ok(w.t.some((t: any) => t.e === e.id && t.o));
+    // Nobody operates a door from the other end of the building.
+    Object.assign(me(r, b), { x: -20, z: 10 });
+    b.send("operate", { id: "d3", do: "use" });
+    b.send("operate", { id: "d3", do: "bash", x: {} });
+    b.send("operate", { id: "constructor", do: "use" });
+    await sleep(200);
+    assert.equal(S.traps.doors[3].s, 1);
+  });
+
   it("identity comes from the platform only: forged ids and tokens are guests", async () => {
     const db = fakePlayers([{ _id: "victim", profile: { ...newProfile(1), cash: 777, earned: 777 } }]);
     __setPlayersForTest(db);

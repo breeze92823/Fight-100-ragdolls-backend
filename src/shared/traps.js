@@ -718,9 +718,9 @@ export class Traps {
     M.hp -= Math.max(4, Math.min(45, dmg))
     const was = M.stage
     M.stage = M.hp <= 0 ? 3 : M.hp < M.m.hp * 0.4 ? 2 : M.hp < M.m.hp * 0.75 ? 1 : 0
+    if (M.stage === 3) M.cd = S.t + COOLDOWN.burst
     this.tell(M, { k: M.stage > was ? 'stage' : 'hit', by: p.id })
     if (M.stage < 3) return
-    M.cd = S.t + COOLDOWN.burst
     this.used(p, 'machine')
     const [x, z] = [M.m.x + Math.sin(M.m.a) * 1.1, M.m.z + Math.cos(M.m.a) * 1.1]
     S.all('boom', { x: r2(x), z: r2(z), k: 'machine' })
@@ -956,9 +956,10 @@ export class Traps {
       out.z += (y / d) * k + (x / d) * k * 0.9
     }
   }
-  // Walking speed: cold legs, a temper after breaking out
+  // Walking speed: something heavy in the hands, cold legs, a temper after breaking out
   pace(e) {
-    return (e.coldT > this.S.t ? [1, 0.85, 0.5, 0.35][e.cold] : 1) * (e.rage > this.S.t ? 1.4 : 1) * (this.S.event?.id === 'heatwave' ? 0.85 : 1)
+    const o = e.hold && !e.boss ? OBJ[this.S.objs.get(e.hold)?.t]?.cls : ''
+    return (o === 'huge' ? 0.65 : o === 'heavy' ? 0.82 : 1) * (e.coldT > this.S.t ? [1, 0.85, 0.5, 0.35][e.cold] : 1) * (e.rage > this.S.t ? 1.4 : 1) * (this.S.event?.id === 'heatwave' ? 0.85 : 1)
   }
 
   // --- Time ----------------------------------------------------------------------------------------------------------------------------------------------------

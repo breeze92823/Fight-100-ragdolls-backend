@@ -10,6 +10,7 @@ import { RESTAURANT } from '../src/shared/layout.js'
 import { Nav } from '../src/shared/nav.js'
 import { OBJ, OBJ_IDS } from '../src/shared/objects.js'
 import { readSnapshot } from '../src/shared/stage.js'
+import { DOORS } from '../src/shared/trapdata.js'
 
 const SECONDS = Number(process.argv[2]) || 40
 const PING = Number(process.argv[3]) || 150
@@ -28,7 +29,7 @@ const nav = new Nav(RESTAURANT)
 const lag = () => PING / 2 + Math.random() * 20
 class Player {
   constructor(i) {
-    Object.assign(this, { i, e: new Map(), o: new Map(), x: 0, z: 14, a: 0, left: 100, sent: 0, denied: 0, bytes: 0, fixes: 0, hold: 0, next: 0, others: 0, kos: 0, out: false, out_: { x: 0, z: 0 } })
+    Object.assign(this, { i, e: new Map(), o: new Map(), x: 0, z: 14, a: 0, left: 100, sent: 0, denied: 0, bytes: 0, fixes: 0, hold: 0, next: 0, others: 0, kos: 0, traps: 0, seen: 0, out: false, out_: { x: 0, z: 0 } })
   }
   async join() {
     this.room = await new Client('ws://localhost:2599').joinOrCreate('game', { rules: RULES_VERSION, token: '' })
@@ -73,6 +74,7 @@ class Player {
     else if (t === 'gone') this.e.delete(d.e)
     else if (t === 'ko') this.e.get(d.e) && (this.e.get(d.e).st = 'ko')
     else if (t === 'e') this.denied++
+    else if ((t === 'door' || t === 'trap' || t === 'mach') && d.by && d.by !== this.id) this.seen++
     else if (t === 'fix') (this.fixes += d.w ? 0 : 1), (this.x = d.x), (this.z = d.z), (this.w = d.w ?? this.w)
     else if (t === 'count') (this.left = d.left), this.kos++
     else if (t === 'out') (this.out = true), setTimeout(() => this.send('back'), 5200)
@@ -88,6 +90,13 @@ class Player {
       if (e.st === 'ko' || e.boss === 'manager') continue
       const d = Math.hypot(e.x - this.x, e.z - this.z)
       if (d < bd) (bd = d), (best = e)
+    }
+    // Doors within reach are shut and opened all the time; the freezer runs whenever it can.
+    if (now > (this.doorT ?? 0)) {
+      this.doorT = now + 700
+      const d = DOORS.find((q) => Math.hypot(q.x - this.x, q.z - this.z) < 2.8)
+      if (d) this.traps++, this.send('operate', { id: d.id, do: this.traps % 3 ? 'use' : 'bash' })
+      this.send('operate', { id: 'dial2', do: 'use' })
     }
     if (!best) return
     let dx = best.x - this.x
@@ -136,7 +145,7 @@ await new Promise((r) => {
   }, 66)
 })
 const sum = (k) => P.reduce((n, p) => n + p[k], 0)
-console.log(JSON.stringify({ rooms: rooms.size, metInHub: !!inHub, placesSeen: Math.min(...P.map((p) => p.trips)), seesOthers: Math.min(...P.map((p) => p.others)), ping: PING, hits: sum('sent'), denied: sum('denied'), corrections: sum('fixes'), knockoutsCounted: sum('kos'), left: P.map((p) => p.left).join(' '), kBps: +(sum('bytes') / 16 / SECONDS / 1024).toFixed(1) }))
+console.log(JSON.stringify({ rooms: rooms.size, metInHub: !!inHub, placesSeen: Math.min(...P.map((p) => p.trips)), seesOthers: Math.min(...P.map((p) => p.others)), ping: PING, hits: sum('sent'), denied: sum('denied'), corrections: sum('fixes'), knockoutsCounted: sum('kos'), trapsUsed: sum('traps'), seenFromTeammates: sum('seen'), left: P.map((p) => p.left).join(' '), kBps: +(sum('bytes') / 16 / SECONDS / 1024).toFixed(1) }))
 console.log(cpu.slice(1).join('\n'))
 srv.kill()
 process.exit(0)
