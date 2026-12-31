@@ -3,9 +3,9 @@
 //
 // In:  message(playerId, type, data)   intentions and hit reports, all checked here
 // Out: io.send(playerId, type, data)   events and snapshots; io.save(playerId) = profile changed
-import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, MOVES, NIGHT, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
+import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
-import { bookKo, BOSS_COUNT, challenge, DAY, left, newRun, progress, reward } from './economy.js'
+import { bookKo, BOSS_COUNT, challenge, DAY, left, newRun, pickRun, progress, reward, runKey, unlocked } from './economy.js'
 import { EFFECTS, OBJ, OBJ_IDS } from './objects.js'
 import { Nav } from './nav.js'
 import { hash01 } from './rng.js'
@@ -444,7 +444,7 @@ export class Stage extends Place {
     else this.bossCheck(p)
   }
   cash(p, n, why = '') {
-    const night = p.prof.run.night ? NIGHT.cash : 1
+    const night = lv(p.prof.run.night).cash
     const got = reward(p.prof, n, this.reward() * night)
     p.prof.run.cash += got
     p.profT = 1
@@ -467,12 +467,14 @@ export class Stage extends Place {
     run.stars = stars
     const bonus = this.cash(p, CASH.fullClear + CASH.star * stars + (run.outs === 0 ? CASH.noKo : 0))
     P.stats.clears++
-    if (run.night) P.stats.nightClears++
+    if (run.night === 1) P.stats.nightClears++
+    const k = runKey(run.map, run.night)
+    P.cleared[k] = (P.cleared[k] ?? 0) + 1
     if (!P.stats.fastest || run.time < P.stats.fastest) P.stats.fastest = Math.round(run.time)
     const fav = Object.entries(run.tools).sort((a, b) => b[1] - a[1])[0]
     const res = { night: run.night, time: Math.round(run.time), kos: run.kos, best: run.best, teeth: run.teeth, fav: fav?.[0] ?? 'fists', far: run.far, multi: run.multi, outs: run.outs, stars, bonus, cash: run.cash }
     p.lastRun = { cash: run.cash, doubled: false }
-    P.run = newRun(run.night)
+    P.run = newRun(run.night, run.map)
     P.run.done = 1
     this.to(p, 'clear', res)
     this.io.onClear?.(p, res)
@@ -482,8 +484,11 @@ export class Stage extends Place {
   // Starts the next run: the same stage again, or the harder Night Shift.
   m_run(p, m) {
     if (!p.prof.run.done) return
-    const night = m.night === true && p.prof.stats.clears > 0 ? 1 : 0
-    p.prof.run = newRun(night)
+    // Another level only alone: with others in the room everybody stays on the level of the fight.
+    const map = p.prof.run.map
+    const to = Number.isInteger(m.level) && this.players.size === 1 && unlocked(p.prof, map, m.level) ? m.level : p.prof.run.night
+    if (this.players.size === 1) this.lv = to
+    pickRun(p.prof, map, to)
     this.dirty(p)
     this.sendProfile(p)
     this.to(p, 'count', { left: left(p.prof), cash: 0, boss: '', total: p.prof.cash })
@@ -1026,7 +1031,7 @@ export class Stage extends Place {
   }
   hurt(p, dmg, e, k, x = 0, z = 0, push = 0) {
     if (!this.vulnerable(p) && k !== 'block') return
-    dmg *= (p.prof.run.night ? NIGHT.dmg : 1) * (left(p.prof) > 93 ? 0.6 : 1)
+    dmg *= lv(p.prof.run.night).dmg * (left(p.prof) > 93 ? 0.6 : 1)
     p.hp -= dmg
     p.hurtT = this.t
     if (push) p.pushT = this.t + 1

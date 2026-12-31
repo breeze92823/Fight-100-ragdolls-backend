@@ -1,10 +1,11 @@
 // Sixteen real socket clients in one room, each with a simulated ping: they meet in the hub, go through
-// the four garage doors, fight for a while, and come back once in between.
-//   npx tsx test/clients.mjs [seconds] [ping ms]
+// the garage doors (four groups of four, or sixteen fights alone), and come back once in between.
+//   npx tsx test/clients.mjs [seconds] [ping ms] [solo]
 // Starts its own server on port 2599 and prints its CPU, knockouts, refused hits and traffic.
 import { spawn } from 'node:child_process'
 import { Client } from '@colyseus/sdk'
 import { CLASS, MOVES, RULES_VERSION } from '../src/shared/balance.js'
+import { HUB_BAYS } from '../src/shared/hubLayout.js'
 import { RESTAURANT } from '../src/shared/layout.js'
 import { Nav } from '../src/shared/nav.js'
 import { OBJ, OBJ_IDS } from '../src/shared/objects.js'
@@ -12,6 +13,8 @@ import { readSnapshot } from '../src/shared/stage.js'
 
 const SECONDS = Number(process.argv[2]) || 40
 const PING = Number(process.argv[3]) || 150
+const SOLO = process.argv[4] === 'solo'
+const START = { map: 'restaurant', level: 0, size: SOLO ? 1 : 4 }
 const srv = spawn(process.execPath, ['--import', 'tsx', 'test/serve-cpu.ts'], { env: { ...process.env, PORT: '2599' } })
 const cpu = []
 srv.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.startsWith('CPU')).forEach((l) => cpu.push(l)))
@@ -33,6 +36,20 @@ class Player {
       this.bytes += d?.length ?? JSON.stringify(d ?? '').length
       setTimeout(() => this.on(t, d), lag())
     })
+  }
+  // Walks to the pad of the door where a leader waits and has room
+  async toDoor() {
+    const mine = P.indexOf(this) % 4
+    const at = HUB_BAYS[mine]
+    for (let i = 0; i < 80 && Math.hypot(at.x - this.x, at.z - this.z) > 0.4; i++) {
+      const l = Math.hypot(at.x - this.x, at.z - this.z)
+      this.x += ((at.x - this.x) / l) * Math.min(l, 0.42)
+      this.z += ((at.z - this.z) / l) * Math.min(l, 0.42)
+      this.send('pose', { x: this.x, y: 0, z: this.z, a: 0, p: 0, f: 1, w: this.w })
+      await sleep(66)
+    }
+    await sleep(100)
+    this.send('bay', { bay: mine })
   }
   send(t, d = {}) {
     setTimeout(() => this.room.connection.isOpen && this.room.send(t, d), lag())
@@ -56,7 +73,7 @@ class Player {
     else if (t === 'gone') this.e.delete(d.e)
     else if (t === 'ko') this.e.get(d.e) && (this.e.get(d.e).st = 'ko')
     else if (t === 'e') this.denied++
-    else if (t === 'fix') (this.fixes++, (this.x = d.x), (this.z = d.z))
+    else if (t === 'fix') (this.fixes += d.w ? 0 : 1), (this.x = d.x), (this.z = d.z), (this.w = d.w ?? this.w)
     else if (t === 'count') (this.left = d.left), this.kos++
     else if (t === 'out') (this.out = true), setTimeout(() => this.send('back'), 5200)
     else if (t === 'backin') (this.out = false), (this.x = d.x), (this.z = d.z)
@@ -98,9 +115,16 @@ for (const p of P) await p.join()
 const rooms = new Set(P.map((p) => p.room.roomId))
 await sleep(1500)
 const inHub = Math.min(...P.map((p) => p.place === 'hub' ? 1 : 0))
-P.forEach((p, i) => p.send('go', { bay: i % 4 }))
+// The first four lead, the others walk to their doors.
+const together = async () => {
+  if (SOLO) return P.forEach((p) => p.send('start', START))
+  P.slice(0, 4).forEach((p) => p.send('start', START))
+  await sleep(500)
+  await Promise.all(P.slice(4).map((p) => p.toDoor()))
+}
+void together()
 setTimeout(() => P.forEach((p) => p.send('home')), SECONDS * 500)
-setTimeout(() => P.forEach((p, i) => p.send('go', { bay: (i + 1) % 4 })), SECONDS * 500 + 1500)
+setTimeout(() => void together(), SECONDS * 500 + 1500)
 const t0 = Date.now()
 let last = t0
 await new Promise((r) => {

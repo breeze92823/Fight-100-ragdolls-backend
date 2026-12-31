@@ -5,6 +5,7 @@ import { __setKnobs } from "../src/platform/events.js";
 import { ROOM_MAX_CLIENTS } from "../src/constants.js";
 import { ROOM, RULES_VERSION, TICK } from "../src/shared/balance.js";
 import { newProfile } from "../src/shared/economy.js";
+import { HUB_BAYS } from "../src/shared/hubLayout.js";
 import { readSnapshot } from "../src/shared/stage.js";
 import { fakePlayers, sleep } from "./fakePlayers.js";
 import { testServer } from "./server.js";
@@ -24,7 +25,7 @@ describe("game room", function () {
     __setKnobs({});
   });
   const room = () => server.createRoom("game", {});
-  // Connects and goes through garage door 0, or stays in the hub.
+  // Connects and enters the room's first fight (everybody the same one), or stays in the hub.
   async function enter(r: any, token = "", extra: any = {}, hub = false) {
     const c: any = await server.connectTo(r, { rules: RULES_VERSION, token, ...extra });
     c.inbox = [] as [string, any][];
@@ -32,15 +33,16 @@ describe("game room", function () {
     c.got = (t: string) => c.inbox.filter((m: any) => m[0] === t).map((m: any) => m[1]);
     if (hub) return c;
     await until(() => r.venue.seats.get(c.sessionId));
-    c.send("go", { bay: 0 });
-    await until(() => r.venue.inFight(c.sessionId));
+    const seat = r.venue.seats.get(c.sessionId);
+    fight(r) ? r.venue.enter(seat, fight(r)) : r.venue.begin([seat], "restaurant", 0, 6);
+    await until(() => c.got("world").length === 2);
     return c;
   }
   const until = async (fn: () => any, ms = 4000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (fn()) return;
     assert.fail("timed out: " + fn.toString());
   };
-  const fight = (r: any) => r.venue.bays[0];
+  const fight = (r: any) => [...r.venue.fights][0] as any;
   const me = (r: any, c: any) => r.venue.player(c.sessionId);
   // Puts the player beside a calm ragdoll and knocks it out with fair hits.
   async function knockOut(r: any, c: any, e = [...fight(r).enemies.values()].find((q: any) => !q.immune && !q.boss && q.st !== "ko") as any) {
@@ -65,15 +67,22 @@ describe("game room", function () {
     assert.equal(cs[15].got("world")[0].place, "hub");
     assert.equal(cs[15].got("world")[0].players.length, 15);
     await assert.rejects(enter(r, "", {}, true));
-    cs.forEach((c, i) => c.send("go", { bay: i % 4 }));
+    // Four leaders open the doors, the others walk to them, and each fight starts when it is full.
+    cs.slice(0, 4).forEach((c) => c.send("start", { map: "restaurant", level: 0, size: 4 }));
+    await until(() => r.venue.bays.every((b: any) => b.st === "open"));
+    cs.slice(4).forEach((c, i) => {
+      Object.assign(me(r, c), { x: HUB_BAYS[i % 4].x, z: HUB_BAYS[i % 4].z });
+      c.send("bay", { bay: i % 4 });
+    });
     await until(() => cs.every((c) => c.got("s").length > 3 && c.got("world").length === 2));
-    assert.deepEqual(r.venue.counts(), [4, 4, 4, 4]);
+    assert.deepEqual([...r.venue.fights].map((s: any) => s.players.size), [4, 4, 4, 4]);
+    assert.ok(r.venue.bays.every((b: any) => b.st === "free"));
     assert.equal(readSnapshot(new Uint8Array(cs[3].got("s").at(-1))).p.length, 3);
     assert.ok(cs[0].got("world")[1].enemies.length >= 40);
     cs[0].send("home");
     await until(() => cs[0].got("world").length === 3);
     assert.equal(cs[0].got("world")[2].place, "hub");
-    assert.deepEqual(r.venue.counts(), [3, 4, 4, 4]);
+    assert.equal([...r.venue.fights].reduce((n: number, s: any) => n + s.players.size, 0), 15);
   });
 
   it("a guest keeps Cash and count through hub, fight and hub, and cannot buy without Cash", async () => {
@@ -86,7 +95,7 @@ describe("game room", function () {
     await until(() => !r.venue.inFight(c.sessionId));
     c.send("act", { do: "weapon", id: "flamethrower" });
     await until(() => c.got("no").length);
-    c.send("go", { bay: 2 });
+    c.send("start", { map: "restaurant", level: 0, size: 1 });
     await until(() => r.venue.inFight(c.sessionId));
     assert.deepEqual([me(r, c).prof.cash, me(r, c).prof.run.normals], [cash, 89]);
   });
@@ -224,6 +233,23 @@ describe("game room", function () {
     const w = seen.find((s) => s[0] === "world")[1];
     assert.deepEqual([w.x, w.z], [4, 12]);
     assert.equal(fight(r).players.get(sid).away, false);
+    back.leave();
+  });
+
+  it("a leader whose line drops frees the door and comes back to the hub", async () => {
+    const r = await room();
+    const c = await enter(r, "", {}, true);
+    await until(() => r.venue.seats.get(c.sessionId));
+    c.send("start", { map: "restaurant", level: 0, size: 3 });
+    await until(() => r.venue.bays[0].st === "open");
+    const token = c.reconnectionToken;
+    c.reconnection && (c.reconnection.enabled = false);
+    c.connection.close(4010);
+    await until(() => r.venue.bays[0].st === "free");
+    const back = await server.sdk.reconnect(token);
+    const seen: any[] = [];
+    back.onMessage("*", (t: string, d: any) => seen.push([t, d]));
+    await until(() => seen.some((s) => s[0] === "world" && s[1].place === "hub"));
     back.leave();
   });
 

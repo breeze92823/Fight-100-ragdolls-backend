@@ -1,7 +1,8 @@
 // The player's saved profile and everything that changes it: Cash, unlocks, challenges, the object
 // book, daily rewards, the free spin, the free gift. Pure functions on a plain object. Everything is
 // bought with Cash earned by playing. Nothing costs premium currency.
-import { CASH, GIFT_AFTER, KNUCKLES_KOS, PRICES } from './balance.js'
+import { CASH, GIFT_AFTER, KNUCKLES_KOS, LEVELS, PRICES } from './balance.js'
+import { MAPS } from './maps.js'
 import { OBJ, PLACEABLE, SETS, setItems } from './objects.js'
 import { hash01 } from './rng.js'
 
@@ -71,17 +72,47 @@ export const dailyChallenges = (day) => [0, 1, 2].map((i) => DAILY_POOL[(Math.fl
 
 // --- Profile ------------------------------------------------------------------------------------------------
 const num = (v, d = 0, max = 1e12) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : d)
-export function newRun(night = 0) {
-  return { normals: NORMALS, boss: 0, night, time: 0, kos: 0, best: 0, teeth: 0, far: 0, multi: 0, outs: 0, tools: {}, cash: 0, chal: 0, stars: 0 }
+// night = level of difficulty (LEVELS), map = MAPS
+export function newRun(night = 0, map = 'restaurant') {
+  return { normals: NORMALS, boss: 0, night, map, time: 0, kos: 0, best: 0, teeth: 0, far: 0, multi: 0, outs: 0, tools: {}, cash: 0, chal: 0, stars: 0 }
+}
+// One run is kept for every map and level. profile.run is the one being played, profile.runs holds the
+// others, by key.
+export const runKey = (map, level) => `${map}:${level}`
+const KEYS = MAPS.flatMap((m) => LEVELS.map((_, i) => runKey(m.id, i)))
+export const runOf = (p, map, level) => (runKey(p.run.map, p.run.night) === runKey(map, level) ? p.run : p.runs[runKey(map, level)] ?? null)
+export const started = (run) => !!run && !run.done && (run.normals < NORMALS || run.boss > 0)
+export const unlocked = (p, map, level) => level === 0 || (!!LEVELS[level] && (p.cleared[runKey(map, level - 1)] ?? 0) > 0)
+// Makes the run of this map and level the active one. The other keeps its count.
+export function pickRun(p, map, level) {
+  const key = runKey(map, level)
+  if (runKey(p.run.map, p.run.night) === key) {
+    if (p.run.done) p.run = newRun(level, map)
+    return p.run
+  }
+  if (started(p.run)) p.runs[runKey(p.run.map, p.run.night)] = p.run
+  p.run = p.runs[key] ?? newRun(level, map)
+  delete p.runs[key]
+  return p.run
 }
 export function newProfile(now = Date.now()) {
   return {
-    v: 1, cash: 0, earned: 0, run: newRun(), own: ['nunchucks'], weapon: 'nunchucks', knuckles: false, powers: { nuke: 0, blackhole: 0 },
+    v: 1, cash: 0, earned: 0, run: newRun(), runs: {}, cleared: {}, own: ['nunchucks'], weapon: 'nunchucks', knuckles: false, powers: { nuke: 0, blackhole: 0 },
     cos: { gloves: ['none'], goo: ['purple'], koFx: ['stars'], finisher: ['classic'], hat: ['none'] }, eq: { gloves: 'none', goo: 'purple', koFx: 'stars', finisher: 'classic', hat: 'none' },
     book: {}, sets: [], chal: { i: 0, n: 0, kinds: [] }, day: { d: 0, n: [0, 0, 0], done: [0, 0, 0], kinds: [] }, daily: { day: 0, last: -1 }, spin: { free: 1, d: -1, extra: 0 },
     gift: { t: 0, n: 0 }, stats: { kos: 0, teeth: 0, clears: 0, bosses: 0, play: 0, outs: 0, combo: 0, far: 0, multi: 0, fastest: 0, fanKos: 0, nightClears: 0, strike: 0, week: 0 },
     video: {}, boost: 0, seen: now, tut: 0,
   }
+}
+function readRun(r) {
+  if (!r || typeof r !== 'object') return null
+  const map = MAPS.some((m) => m.id === r.map) ? r.map : 'restaurant'
+  const run = newRun(Math.floor(num(r.night, 0, LEVELS.length - 1)), map)
+  run.normals = Math.floor(num(r.normals, NORMALS, NORMALS))
+  run.boss = Math.floor(num(r.boss, 0, BOSS_COUNT))
+  for (const k of ['time', 'kos', 'best', 'teeth', 'far', 'multi', 'outs', 'cash', 'chal']) run[k] = num(r[k])
+  if (r.tools && typeof r.tools === 'object') for (const [k, v] of Object.entries(r.tools)) if (OBJ[k] || k === 'fists') run.tools[k] = num(v)
+  return run.boss >= BOSS_COUNT ? newRun(run.night, map) : run
 }
 // Whatever the database holds becomes a valid profile: unknown ids and wild numbers are dropped.
 export function readProfile(raw, now = Date.now()) {
@@ -89,13 +120,11 @@ export function readProfile(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object') return p
   p.cash = Math.floor(num(raw.cash))
   p.earned = Math.floor(num(raw.earned))
-  const r = raw.run
-  if (r && typeof r === 'object') {
-    p.run.normals = Math.floor(num(r.normals, NORMALS, NORMALS))
-    p.run.boss = Math.floor(num(r.boss, 0, BOSS_COUNT))
-    for (const k of ['night', 'time', 'kos', 'best', 'teeth', 'far', 'multi', 'outs', 'cash', 'chal']) p.run[k] = num(r[k])
-    if (r.tools && typeof r.tools === 'object') for (const [k, v] of Object.entries(r.tools)) if (OBJ[k] || k === 'fists') p.run.tools[k] = num(v)
-    if (p.run.boss >= BOSS_COUNT) p.run = newRun(p.run.night)
+  p.run = readRun(raw.run) ?? p.run
+  const mine = runKey(p.run.map, p.run.night)
+  if (raw.runs && typeof raw.runs === 'object') for (const k of KEYS) {
+    const r = k !== mine && readRun(raw.runs[k])
+    if (r && runKey(r.map, r.night) === k && started(r)) p.runs[k] = r
   }
   if (Array.isArray(raw.own)) for (const w of raw.own) if (WEAPONS[w] && !p.own.includes(w)) p.own.push(w)
   if (p.own.includes(raw.weapon)) p.weapon = raw.weapon
@@ -114,6 +143,15 @@ export function readProfile(raw, now = Date.now()) {
   if (raw.spin) p.spin = { free: Math.floor(num(raw.spin.free, 0, 9)), d: Number.isFinite(raw.spin.d) ? Math.floor(raw.spin.d) : -1, extra: Math.floor(num(raw.spin.extra, 0, 9)) }
   if (raw.gift) p.gift = { t: num(raw.gift.t, 0, 1e6), n: Math.floor(num(raw.gift.n)) }
   for (const k in p.stats) p.stats[k] = num(raw.stats?.[k])
+  if (raw.cleared && typeof raw.cleared === 'object') {
+    for (const k of KEYS) if (num(raw.cleared[k]) >= 1) p.cleared[k] = Math.floor(num(raw.cleared[k]))
+  } else {
+    // A save from before there were levels: Normal and Night Shift, counted together.
+    const n = Math.floor(p.stats.nightClears)
+    const all = Math.floor(p.stats.clears)
+    if (all > 0) p.cleared[runKey('restaurant', 0)] = Math.max(1, all - n)
+    if (n > 0) p.cleared[runKey('restaurant', 1)] = n
+  }
   if (raw.video && typeof raw.video === 'object') for (const [k, v] of Object.entries(raw.video).slice(0, 20)) if (/^[a-z0-9-]{1,32}$/.test(k)) p.video[k] = Math.floor(num(v, 0, 99))
   p.boost = num(raw.boost, 0, 86400)
   p.seen = num(raw.seen, now, 1e15)
@@ -121,6 +159,7 @@ export function readProfile(raw, now = Date.now()) {
   return p
 }
 export const hasProgress = (p) => p.earned > 0 || p.stats.kos > 0 || p.run.normals < NORMALS || p.stats.play > 600
+export const runLeft = (r) => r.normals + (BOSS_COUNT - r.boss)
 export const left = (p) => p.run.normals + (BOSS_COUNT - p.run.boss)
 
 // Every reward from play goes through here (event multiplier, Night Shift, video boost).

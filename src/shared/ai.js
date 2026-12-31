@@ -1,6 +1,6 @@
 // What ragdolls decide: calm life, the shock of the first punch, fighting, fleeing, bosses, events.
 // Warnings come first in every attack: the strike is judged only after the wind-up has been shown.
-import { ATTACKS, ENEMY, NIGHT, TICK } from './balance.js'
+import { ATTACKS, ENEMY, lv, TICK } from './balance.js'
 import { INJ } from './combat.js'
 import { left } from './economy.js'
 import { OBJ } from './objects.js'
@@ -518,7 +518,7 @@ export class Brain {
   begin(e, p, id) {
     const S = this.S
     const mv = ATTACKS[id]
-    const night = p.prof.run.night ? NIGHT.wind : 1
+    const night = lv(p.prof.run.night).wind
     // New players get longer warnings.
     const wind = mv.wind * night * (left(p.prof) > 90 ? 1.25 : 1)
     e.st = 'wind'
@@ -618,7 +618,7 @@ export class Brain {
     if (!e) e = S.makeEnemy({ role: b.role, x: b.x, z: b.z })
     // A room full of players makes a boss tougher, but never a wall.
     const near = [...S.players.values()].filter((p) => p.prof.run.boss === i && left(p.prof) <= b.at).length
-    const night = [...S.players.values()].some((p) => p.prof.run.night) ? NIGHT.hp : 1
+    const night = Math.max(...[...S.players.values()].map((p) => lv(p.prof.run.night).hp))
     Object.assign(e, { boss: b.id, bossN: i, name: b.name, hpMax: b.hp * night * (1 + 0.35 * Math.max(0, near - 1)), segs: b.segs, st: 'chase', immune: false, fresh: false, scale: b.scale ?? 1.12, act: '', seat: 0, mv: '', next: S.t + 1.8, phase: 0, anger: 1, calmT: 1e9, x: b.x, z: b.z, inj: 0, teeth: 255, hits: 0 })
     e.hp = e.hpMax
     e.by.clear()
@@ -681,7 +681,7 @@ export class Brain {
         const id = list[Math.floor(S.r() * list.length)]
         const mv = MOVE[id]
         const rage = 1 - 0.1 * e.phase
-        const w = mv.wind * rage * (p.prof.run.night ? NIGHT.wind : 1)
+        const w = mv.wind * rage * lv(p.prof.run.night).wind
         e.guard = false
         e.lastMv = list.length > 1 || b.moves.length > 2 ? id : ''
         e.st = 'wind'

@@ -1,8 +1,9 @@
 // Every number of the game rules. Read by the browser and the server.
-export const RULES_VERSION = 2 // 2: the hub, several fights in one room
+export const RULES_VERSION = 3 // 2: the hub, several fights in one room; 3: doors, difficulty, saved runs
 export const TICK = 1 / 15 // s per stage step
+// setup = s a leader may think, wait = s others may join, doors = s from "go" until everybody is inside
 // fight = players in one fight, bays = garage doors in the hub, hubStep = s per hub step
-export const ROOM = { maxClients: 16, fight: 6, bays: 4, hubStep: 0.1, reconnect: 20, holdMax: 150, maxAlive: 40 }
+export const ROOM = { maxClients: 16, fight: 6, bays: 4, hubStep: 0.1, setup: 45, wait: 15, doors: 0.45, reconnect: 20, holdMax: 150, maxAlive: 40 }
 
 export const PLAYER = {
   hp: 200,
@@ -88,4 +89,12 @@ export const POWERS = {
   blackhole: { cooldown: 120, radius: 7.5, time: 3.2, dmg: 80, finish: 3 },
 }
 export const GIFT_AFTER = 15 * 60 // s of play until the free gift
-export const NIGHT = { hp: 1.35, dmg: 1.3, cash: 1.5, wind: 0.86 }
+// Difficulty: health and damage of the ragdolls, length of their warnings, Cash. Each one is unlocked by
+// clearing the one before. Night Shift keeps its name: its ribbon is permanent.
+export const LEVELS = [
+  { name: 'Normal', hp: 1, dmg: 1, wind: 1, cash: 1 },
+  { name: 'Night Shift', hp: 1.35, dmg: 1.3, wind: 0.86, cash: 1.5 },
+  { name: 'Insane', hp: 1.55, dmg: 1.45, wind: 0.8, cash: 2 },
+  { name: 'Nightmare', hp: 1.75, dmg: 1.6, wind: 0.75, cash: 2.75 },
+]
+export const lv = (n) => LEVELS[n] ?? LEVELS[0]

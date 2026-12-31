@@ -1,6 +1,6 @@
 // What one hit does. Pure: the stage uses it to decide, the browser uses it to show the player's own
 // hit at once. "Random" results come from a hash of the enemy and its hit number, so both agree.
-import { CLASS, COMBO, CRIT_EVERY, CRIT_MUL, DOWN_MUL, ENEMY, HARD_MUL, KD_FORCE, MOVES, NIGHT, OWNED, PART_MUL, SIDE_MUL } from './balance.js'
+import { CLASS, COMBO, CRIT_EVERY, CRIT_MUL, DOWN_MUL, ENEMY, HARD_MUL, KD_FORCE, lv, MOVES, OWNED, PART_MUL, SIDE_MUL } from './balance.js'
 import { EFFECTS, OBJ } from './objects.js'
 import { hash01 } from './rng.js'
 
@@ -138,6 +138,6 @@ export function applyHit(e, r) {
 export function freshHp(seed, leftNow, night, add) {
   let row = ENEMY.hpSteps[0]
   for (const s of ENEMY.hpSteps) if (leftNow <= s[0]) row = s
-  const hp = row[1] * (night ? NIGHT.hp : 1) * (0.88 + hash01(seed, 1) * 0.24) * (add ? 0.6 : 1)
+  const hp = row[1] * lv(night).hp * (0.88 + hash01(seed, 1) * 0.24) * (add ? 0.6 : 1)
   return { hp, hpMax: hp, segs: add ? 1 : row[2] }
 }

@@ -15,9 +15,10 @@ interface Seat {
   savedAt: number;
 }
 
-// Everything a client may ask of the place it is in (hub or fight), and go / home between them.
+// Everything a client may ask of the place it is in (hub or fight), and the garage doors: bay (stand
+// at one), start, now, quit, go (into a running fight), home.
 // Anything else is ignored.
-const PLAY = ["go", "home", "reset", "ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run", "fin", "owed"] as const;
+const PLAY = ["bay", "start", "now", "quit", "go", "home", "reset", "ping", "pose", "block", "swing", "hit", "grab", "own", "drop", "throw", "rest", "smash", "bash", "grabE", "power", "use", "food", "back", "hold", "shove", "emote", "act", "bat", "run", "fin", "owed"] as const;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 // The outfit is drawn by the other clients: a plain key and plain ids only, never URLs.
 export function cleanLook(raw: any): { key: string; equipped: Record<string, string> | null; proportions: Record<string, number> | null } {

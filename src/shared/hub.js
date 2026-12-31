@@ -7,7 +7,7 @@ import { Place, r2, writePlayer } from './place.js'
 export class Hub extends Place {
   constructor(io, opts = {}) {
     super(HUB, io, { ...opts, step: ROOM.hubStep })
-    this.bays = opts.bays ?? (() => []) // players per garage door
+    this.bays = opts.bays ?? (() => ({ b: [], f: [] })) // doors and open fights, see Venue.board
   }
   join(id, { uid = '', name = 'Player', look = null, profile, friends = [], keep, w = 0, fresh = false }) {
     const n = this.freeN()
@@ -54,10 +54,17 @@ export class Hub extends Place {
     p.held = m.on === true ? 1 : 0
     this.all('paway', { id: p.id, on: !!p.held }, p.id)
   }
+  // Puts a player somewhere; positions still on their way from the old spot are not taken for running.
+  stand(id, x, z, a) {
+    const p = this.players.get(id)
+    if (!p) return
+    Object.assign(p, { x, z, y: 0, a, moved: true, w: p.w + 0.001 })
+    this.to(p, 'fix', { x: r2(x), y: 0, z: r2(z), w: p.w })
+  }
   // "Reset character" of the platform: back to the starting place.
   m_reset(p) {
-    Object.assign(p, hubSpawn(p.n), { y: 0, moved: true })
-    this.to(p, 'fix', { x: p.x, y: 0, z: p.z })
+    const s = hubSpawn(p.n)
+    this.stand(p.id, s.x, s.z, s.a)
   }
   // A revive video that ended after its player came back here: kept for the next knockout.
   revive(id) {
