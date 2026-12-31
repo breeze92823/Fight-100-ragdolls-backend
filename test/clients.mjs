@@ -1,4 +1,5 @@
-// Sixteen real socket clients in one room, each with a simulated ping, fighting for a while:
+// Sixteen real socket clients in one room, each with a simulated ping: they meet in the hub, go through
+// the four garage doors, fight for a while, and come back once in between.
 //   npx tsx test/clients.mjs [seconds] [ping ms]
 // Starts its own server on port 2599 and prints its CPU, knockouts, refused hits and traffic.
 import { spawn } from 'node:child_process'
@@ -38,6 +39,12 @@ class Player {
   }
   on(t, d) {
     if (t === 'world') {
+      this.e.clear()
+      this.o.clear()
+      this.hold = 0
+      this.place = d.place
+      this.w = d.w
+      this.trips = (this.trips ?? 0) + 1
       Object.assign(this, { x: d.x, z: d.z, id: d.you })
       for (const e of d.enemies) this.e.set(e.id, e)
       for (const o of d.objs) this.o.set(o[0], o)
@@ -57,7 +64,7 @@ class Player {
     else if (t === 'phold' && d.id === this.id) this.hold = d.o > 0 ? OBJ_IDS[d.t] ?? 0 : 0
   }
   tick(dt, now) {
-    if (this.out || !this.id) return
+    if (this.out || !this.id || this.place !== 'restaurant') return
     let best = null
     let bd = 1e9
     for (const e of this.e.values()) {
@@ -76,7 +83,7 @@ class Player {
       this.x += (dx / l) * s
       this.z += (dz / l) * s
     }
-    this.send('pose', { x: this.x, y: 0, z: this.z, a: this.a, p: 0, f: 0 })
+    this.send('pose', { x: this.x, y: 0, z: this.z, a: this.a, p: 0, f: 0, w: this.w })
     if (bd < 2 && now > this.next) {
       const o = this.hold && OBJ[this.hold]
       this.next = now + (o ? CLASS[o.cls].time : MOVES.jab.time) * 1050
@@ -89,6 +96,11 @@ class Player {
 const P = Array.from({ length: 16 }, (_, i) => new Player(i))
 for (const p of P) await p.join()
 const rooms = new Set(P.map((p) => p.room.roomId))
+await sleep(1500)
+const inHub = Math.min(...P.map((p) => p.place === 'hub' ? 1 : 0))
+P.forEach((p, i) => p.send('go', { bay: i % 4 }))
+setTimeout(() => P.forEach((p) => p.send('home')), SECONDS * 500)
+setTimeout(() => P.forEach((p, i) => p.send('go', { bay: (i + 1) % 4 })), SECONDS * 500 + 1500)
 const t0 = Date.now()
 let last = t0
 await new Promise((r) => {
@@ -100,7 +112,7 @@ await new Promise((r) => {
   }, 66)
 })
 const sum = (k) => P.reduce((n, p) => n + p[k], 0)
-console.log(JSON.stringify({ rooms: rooms.size, seesOthers: Math.min(...P.map((p) => p.others)), ping: PING, hits: sum('sent'), denied: sum('denied'), corrections: sum('fixes'), knockoutsCounted: sum('kos'), left: P.map((p) => p.left).join(' '), kBps: +(sum('bytes') / 16 / SECONDS / 1024).toFixed(1) }))
+console.log(JSON.stringify({ rooms: rooms.size, metInHub: !!inHub, placesSeen: Math.min(...P.map((p) => p.trips)), seesOthers: Math.min(...P.map((p) => p.others)), ping: PING, hits: sum('sent'), denied: sum('denied'), corrections: sum('fixes'), knockoutsCounted: sum('kos'), left: P.map((p) => p.left).join(' '), kBps: +(sum('bytes') / 16 / SECONDS / 1024).toFixed(1) }))
 console.log(cpu.slice(1).join('\n'))
 srv.kill()
 process.exit(0)

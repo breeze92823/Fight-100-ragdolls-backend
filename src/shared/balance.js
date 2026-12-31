@@ -1,7 +1,8 @@
 // Every number of the game rules. Read by the browser and the server.
-export const RULES_VERSION = 1
+export const RULES_VERSION = 2 // 2: the hub, several fights in one room
 export const TICK = 1 / 15 // s per stage step
-export const ROOM = { maxClients: 16, reconnect: 20, holdMax: 150, maxAlive: 40 }
+// fight = players in one fight, bays = garage doors in the hub, hubStep = s per hub step
+export const ROOM = { maxClients: 16, fight: 6, bays: 4, hubStep: 0.1, reconnect: 20, holdMax: 150, maxAlive: 40 }
 
 export const PLAYER = {
   hp: 200,

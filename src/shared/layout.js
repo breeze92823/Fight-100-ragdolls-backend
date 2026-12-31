@@ -431,7 +431,7 @@ export const footprint = (f) => (f.r % 2 ? [f.d, f.w] : [f.w, f.d])
 
 // Solid parts of a wall: the pieces beside, under and over its gaps. [x0, y0, z0, x1, y1, z1]
 export const WALL_T = 0.24
-export function wallBoxes(w) {
+export function wallBoxes(w, height = CEILING) {
   const out = []
   const box = (a, b, y0, y1) => {
     if (b - a < 0.01 || y1 - y0 < 0.01) return
@@ -440,12 +440,12 @@ export function wallBoxes(w) {
   }
   let at = w.a
   for (const [a, b, , sill, top] of [...w.gaps].sort((p, q) => p[0] - q[0])) {
-    box(at, a, 0, CEILING)
+    box(at, a, 0, height)
     box(a, b, 0, sill)
-    box(a, b, top, CEILING)
+    box(a, b, top, height)
     at = b
   }
-  box(at, w.b, 0, CEILING)
+  box(at, w.b, 0, height)
   return out
 }
 export const RESTAURANT = { id: 'restaurant', rooms: ROOMS, walls: WALLS, fix: FIX, places: PLACES, stations: STATIONS, entries: ENTRIES, spawn: SPAWN, food: FOOD, stands: STANDS, floorY, roomAt, bounds: [-28, -21, 28, 20] }

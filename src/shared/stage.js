@@ -5,31 +5,24 @@
 // Out: io.send(playerId, type, data)   events and snapshots; io.save(playerId) = profile changed
 import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, MOVES, NIGHT, OWNED, PLAYER, POWERS, PRICES, ROOM, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
-import { act, bookKo, BOSS_COUNT, challenge, DAY, left, newRun, progress, reward } from './economy.js'
+import { bookKo, BOSS_COUNT, challenge, DAY, left, newRun, progress, reward } from './economy.js'
 import { EFFECTS, OBJ, OBJ_IDS } from './objects.js'
 import { Nav } from './nav.js'
-import { hash01, rng } from './rng.js'
+import { hash01 } from './rng.js'
 import { lineCount, SPEECH } from './speech.js'
 import { BOSSES } from './bosses.js'
 import { Brain } from './ai.js'
+import { clamp, num, Place, r2, writePlayer } from './place.js'
 
 export const STATES = ['calm', 'walk', 'shock', 'flee', 'chase', 'circle', 'seek', 'wind', 'dash', 'rest', 'stagger', 'down', 'getup', 'dazed', 'held', 'stun', 'ko', 'enter', 'dummy']
 export const STATE_I = Object.fromEntries(STATES.map((s, i) => [s, i]))
 const PI2 = Math.PI * 2
-const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
-const r2 = (v) => Math.round(v * 100) / 100
 
-export class Stage {
+export class Stage extends Place {
   constructor(layout, io, opts = {}) {
-    this.L = layout
-    this.io = io
-    this.r = rng(opts.seed ?? (Math.random() * 1e9) | 0)
+    super(layout, io, opts)
     this.nav = new Nav(layout)
-    this.t = 0
-    this.tickN = 0
-    this.players = new Map()
     this.enemies = new Map()
     this.objs = new Map()
     this.zones = []
@@ -48,7 +41,6 @@ export class Stage {
     this.eventT = 150
     this.reward = opts.reward ?? (() => 1) // event multiplier
     this.launch = opts.launch ?? (() => 1) // event knob: how far a hit sends them
-    this.now = opts.now ?? (() => Date.now())
     this.free = !!opts.free // practice room: no count, everybody returns
     this.brain = new Brain(this)
     this.dir = { x: 0, z: 0 }
@@ -57,32 +49,24 @@ export class Stage {
     if (layout.id === 'restaurant') this.spawnManager()
   }
 
-  // --- Sending ------------------------------------------------------------------------------------------
-  all(type, data, except) {
-    for (const p of this.players.values()) if (p.id !== except) this.io.send(p.id, type, data)
-  }
-  to(p, type, data) {
-    this.io.send(p.id, type, data)
-  }
   later(s, fn) {
     this.late.push([this.t + s, fn])
   }
 
   // --- Players ---------------------------------------------------------------------------------------------
-  join(id, { uid = '', name = 'Player', look = null, profile, friends = [] }) {
+  join(id, { uid = '', name = 'Player', look = null, profile, friends = [], keep = null, w = 0, fresh = true }) {
     const s = this.L.spawn
     const k = this.players.size
+    const secs = (ms) => Math.max(0, (ms - this.now()) / 1000)
     const p = {
-      id, uid, name, look, prof: profile, friends: new Set(friends), n: 0,
-      x: s.x + ((k % 4) - 1.5) * 0.9, y: 0, z: s.z - Math.floor(k / 4) * 0.8, a: s.a, pitch: 0, fl: 0, room: 'dining',
+      id, uid, name, look, keep, w, prof: profile, friends: new Set(friends), n: 0,
+      x: s.x + ((k % 4) - 1.5) * 0.9, y: 0, z: s.z - Math.floor(k / 4) * 0.8, a: s.a, pitch: 0, fl: 0, room: this.L.roomAt(s.x, s.z),
       hp: PLAYER.hp, hurtT: -99, hitT: -99, st: 'play', outT: 0, safe: this.t + PLAYER.safe, combo: 0, comboT: -9, power: 0,
-      hold: 0, own: false, ownDur: 1, ownBack: 0, holdE: 0, block: 0, rtt: 0.05, moveT: this.t, next: 0, swing: 0, swingN: 0, swingT: -9, budget: 6, att: new Set(), aggro: 0,
-      cd: { nuke: 0, blackhole: 0 }, thrown: new Map(), away: false, awayT: 0, holdT: 0, held: 0, lastSave: 0, streak: 0, cakeT: 0,
+      hold: 0, own: false, ownDur: keep?.ownDur ?? 1, ownBack: keep?.ownBack ? this.t + secs(keep.ownBack) : 0, lastRun: keep?.lastRun ?? null, owed: keep?.owed ?? false, holdE: 0, block: 0, rtt: 0.05, moveT: this.t, next: 0, swing: 0, swingN: 0, swingT: -9, budget: 6, att: new Set(), aggro: 0,
+      cd: { nuke: this.t + secs(keep?.nuke ?? 0), blackhole: this.t + secs(keep?.blackhole ?? 0) }, thrown: new Map(), away: false, awayT: 0, holdT: 0, held: 0, lastSave: 0, streak: 0, cakeT: 0,
     }
-    let n = 1
-    while ([...this.players.values()].some((q) => q.n === n)) n++
-    p.n = n
-    this.all('join', this.pInfo(p))
+    p.n = this.freeN()
+    this.all('join', { ...this.pInfo(p), fresh })
     this.players.set(id, p)
     this.sendAll(p)
     this.bossCheck(p)
@@ -100,6 +84,7 @@ export class Stage {
   // Everything a client needs to draw the room (after joining or coming back).
   sendAll(p) {
     this.to(p, 'world', {
+      place: this.L.id, w: p.w,
       you: p.id, n: p.n, x: r2(p.x), y: r2(p.y), z: r2(p.z), a: r2(p.a), hp: r2(p.hp), st: p.st, hold: p.own ? -1 : p.hold, t: r2(this.t),
       players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pInfo(q)),
       enemies: [...this.enemies.values()].filter((e) => e.st !== 'ko').map((e) => this.eInfo(e)),
@@ -112,13 +97,15 @@ export class Stage {
     p.profT = 0
     this.to(p, 'profile', { ...p.prof, now: this.now(), own1: { dur: p.ownDur, back: Math.max(0, p.ownBack - this.t) }, cd: { nuke: Math.max(0, p.cd.nuke - this.t), blackhole: Math.max(0, p.cd.blackhole - this.t) } })
   }
-  dirty(p) {
-    this.io.save?.(p.id)
-  }
   leave(id) {
     const p = this.players.get(id)
     if (!p) return
     this.dropHeld(p)
+    this.release(p)
+    if (p.keep) {
+      const ms = (t) => (t > this.t ? this.now() + (t - this.t) * 1000 : 0)
+      Object.assign(p.keep, { ownDur: p.ownDur, ownBack: ms(p.ownBack), nuke: ms(p.cd.nuke), blackhole: ms(p.cd.blackhole), lastRun: p.lastRun, owed: p.owed })
+    }
     this.players.delete(id)
     for (const e of this.enemies.values()) if (e.tgt === id) (e.tgt = ''), this.brain.calmDown(e)
     this.all('leave', { id })
@@ -151,55 +138,6 @@ export class Stage {
     return this.playable(p) && this.t > p.safe
   }
 
-  // --- Messages --------------------------------------------------------------------------------------------------
-  message(id, type, m) {
-    const p = this.players.get(id)
-    if (!p) return
-    const fn = this['m_' + type]
-    if (!fn) return
-    if (!m || typeof m !== 'object') m = {}
-    // A finite number of messages that cost work, refilled every tick.
-    if (type !== 'pose' && type !== 'block' && type !== 'ping') {
-      if (p.budget <= 0) return
-      p.budget--
-    }
-    fn.call(this, p, m)
-  }
-  m_ping(p, m) {
-    if (Number.isFinite(m.rtt)) p.rtt = clamp(m.rtt, 0, 0.4)
-    this.to(p, 'pong', { c: num(m.c) })
-  }
-  m_pose(p, m) {
-    if (p.st !== 'play') return
-    const dt = clamp(this.t - p.moveT, 0, 0.6) + TICK
-    p.moveT = this.t
-    const x = num(m.x, p.x)
-    const z = num(m.z, p.z)
-    const y = clamp(num(m.y, p.y), -1, 5)
-    const d = Math.hypot(x - p.x, z - p.z)
-    const max = (PLAYER.sprint + PLAYER.slack + (this.t < p.pushT ? 14 : 0)) * dt + 0.5
-    if (d > max && !p.first) {
-      p.fixN = (p.fixN ?? 0) + 1
-      if (p.fixN > 2) {
-        p.fixN = 0
-        return this.to(p, 'fix', { x: r2(p.x), y: r2(p.y), z: r2(p.z) })
-      }
-      p.x += ((x - p.x) * max) / d
-      p.z += ((z - p.z) * max) / d
-    } else {
-      p.fixN = 0
-      p.x = x
-      p.z = z
-    }
-    const [x0, z0, x1, z1] = this.L.bounds
-    p.x = clamp(p.x, x0, x1)
-    p.z = clamp(p.z, z0, z1)
-    p.y = y
-    p.a = num(m.a, p.a) % PI2
-    p.pitch = clamp(num(m.p), -1.6, 1.6)
-    p.fl = num(m.f) & 255 // 1 sprint, 2 air, 4 block, 8 charging
-    p.room = this.L.roomAt(p.x, p.z) || p.room
-  }
   m_block(p, m) {
     const on = m.on === true
     if (on && !p.block) p.blockAt = this.t
@@ -550,16 +488,6 @@ export class Stage {
     this.sendProfile(p)
     this.to(p, 'count', { left: left(p.prof), cash: 0, boss: '', total: p.prof.cash })
   }
-  doubleRun(p) {
-    if (!p.lastRun || p.lastRun.doubled) return 0
-    p.lastRun.doubled = true
-    p.prof.cash += p.lastRun.cash
-    p.prof.earned += p.lastRun.cash
-    this.dirty(p)
-    this.sendProfile(p)
-    return p.lastRun.cash
-  }
-
   // --- Bosses ------------------------------------------------------------------------------------------------------------------
   bossCheck(p) {
     if (this.free || p.prof.run.done) return
@@ -1175,15 +1103,8 @@ export class Stage {
     p.finT = this.t + 6
     p.safe = Math.max(p.safe, this.t + 1.9)
   }
-  m_shove(p, m) {
-    const q = this.players.get(m.id)
-    if (!q || !this.playable(p) || !this.playable(q) || Math.hypot(p.x - q.x, p.z - q.z) > 3 || this.t < (p.shoveT ?? 0)) return
-    p.shoveT = this.t + 0.4
-    q.pushT = this.t + 1
-    this.all('shoved', { id: q.id, by: p.id, dx: r2(Math.sin(p.a)), dz: r2(Math.cos(p.a)) })
-  }
   m_emote(p, m) {
-    this.all('emote', { id: p.id, k: String(m.id ?? '').slice(0, 40), on: m.on !== false })
+    super.m_emote(p, m)
     if (m.on === false) return
     // Calm guests near enough join in.
     for (const e of this.enemies.values()) if (e.st === 'calm' && !e.seat && !e.boss && Math.hypot(e.x - p.x, e.z - p.z) < 7 && this.r() < 0.6) (e.act = 'dance'), this.all('eact', { e: e.id, act: 'dance' })
@@ -1198,16 +1119,11 @@ export class Stage {
       this.to(p, 'acted', { do: 'recharge' })
       return this.sendProfile(p)
     }
-    if (m.do === 'tut') return (p.prof.tut = Math.max(p.prof.tut, num(m.n) | 0)), this.dirty(p)
-    const q = { do: String(m.do ?? ''), id: String(m.id ?? ''), kind: String(m.kind ?? '') }
-    const why = act(p.prof, q, this.now(), this.r)
-    if (why) return this.to(p, 'no', { why, do: q.do, id: q.id })
-    if (p.prof.fix) (p.ownBack = 0), (p.ownDur = 1), delete p.prof.fix
-    if (q.do === 'weapon' && p.own) this.all('phold', { id: p.id, o: -1, w: p.prof.weapon })
-    if (q.do === 'cosmetic') this.all('peq', { id: p.id, eq: p.prof.eq })
-    this.dirty(p)
-    this.to(p, 'acted', { do: q.do, id: q.id, kind: q.kind, got: q.got })
-    this.sendProfile(p)
+    super.m_act(p, m)
+  }
+  fixOwn(p) {
+    p.ownBack = 0
+    p.ownDur = 1
   }
 
   // --- Speech ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -1388,14 +1304,7 @@ export class Stage {
       for (const q of P) {
         if (q === p) continue
         n++
-        buf.setUint8(k, q.n)
-        buf.setInt16(k + 1, q.x * 100)
-        buf.setInt16(k + 3, q.z * 100)
-        buf.setInt16(k + 5, q.y * 100)
-        buf.setUint8(k + 7, (((q.a / PI2) * 256) & 255) >>> 0)
-        buf.setInt8(k + 8, q.pitch * 60)
-        buf.setUint8(k + 9, q.fl | (q.block ? 4 : 0))
-        k += 10
+        k = writePlayer(buf, k, q)
       }
       buf.setUint8(at, n)
       this.io.send(p.id, 's', new Uint8Array(buf.buffer, 0, k))
