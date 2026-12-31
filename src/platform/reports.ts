@@ -8,7 +8,7 @@ const legion = (uid: string) => `legion_${uid}`;
 
 // Keys and ids are permanent on Bloxity: never rename or reuse one. Both lists wait for the owner's
 // approval (APPROVALS.md in the client repo); set these to true only after a clear yes.
-export const APPROVED = { ribbons: false, videoItems: false };
+export const APPROVED = { ribbons: true, videoItems: true }; // by the owner, 31 December 2026: keys and ids are permanent
 
 // --- Leaderboards -------------------------------------------------------------------------------
 export const BOARDS = [
@@ -96,24 +96,30 @@ export const RIBBONS = [
   ribbon("night", "Night Manager", "Clear the Night Shift.", "🌙", "legendary", (p) => p.stats.nightClears >= 1),
 ];
 const owned = new Map<string, Set<string>>();
+const asked = new Map<string, number>(); // when we last asked what somebody owns
+export const ASK_AGAIN = { ms: 60_000 };
 let ribbonsOff = false;
 export async function ribbonsJoined(uid: string, p: Profile) {
   if (!uid || !APPROVED.ribbons || ribbonsOff || !hosted()) return;
+  asked.set(uid, Date.now());
   const r = await report("/v1/game-badges/hosted/{game}/owned", { gameSlug: env.slug(), userIds: [legion(uid)] });
   if (!r || r.status >= 300) return void (r?.status === 403 && (ribbonsOff = true));
+  if (!asked.has(uid)) return; // left meanwhile
   owned.set(uid, new Set(r.body?.owned?.[uid] ?? r.body?.owned?.[legion(uid)] ?? []));
   await ribbonsCheck(uid, p);
 }
 export async function ribbonsCheck(uid: string, p: Profile) {
   const have = owned.get(uid);
-  if (!have || !APPROVED.ribbons || ribbonsOff) return;
+  if (!APPROVED.ribbons || ribbonsOff) return;
+  // The question failed when they joined: ask again, at most once a minute.
+  if (!have) return void (asked.has(uid) && Date.now() - asked.get(uid)! >= ASK_AGAIN.ms && (await ribbonsJoined(uid, p)));
   const won = RIBBONS.filter((b) => !have.has(b.key) && b.has(p));
   if (!won.length) return;
   for (const b of won) have.add(b.key);
   const r = await report("/v1/game-badges/hosted/{game}/award", { gameSlug: env.slug(), awards: won.map((b) => ({ userId: legion(uid), key: b.key })) });
   if (!r || r.status >= 300) for (const b of won) have.delete(b.key); // try again later
 }
-export const ribbonsLeft = (uid: string) => owned.delete(uid);
+export const ribbonsLeft = (uid: string) => (asked.delete(uid), owned.delete(uid));
 
 // --- Video items: watched videos instead of money ---------------------------------------------------------------
 export const VIDEO_ITEMS = [
