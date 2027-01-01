@@ -1,9 +1,9 @@
 // Load: one restaurant with 40 ragdolls and 16 automatic players, in real time, measured in CPU time.
-// npx tsx test/load.mjs [seconds]
+// npx tsx test/load.mjs [seconds] [map]
 import { performance } from 'node:perf_hooks'
 import { TICK } from '../src/shared/balance.js'
 import { newProfile } from '../src/shared/economy.js'
-import { RESTAURANT } from '../src/shared/layout.js'
+import { MAP_DATA } from '../src/shared/maps/index.js'
 import { Stage } from '../src/shared/stage.js'
 import { Bot } from '../../Fight-100-ragdolls/scripts/bot.mjs'
 
@@ -12,7 +12,7 @@ const bots = new Map()
 let bytes = 0
 let count = 0
 let spent = 0
-const S = new Stage(RESTAURANT, { send: (id, t, d) => (bots.get(id)?.hear(t, d), (bytes += d instanceof Uint8Array ? d.length + 4 : JSON.stringify(d).length), count++) }, { seed: 5 })
+const S = new Stage(MAP_DATA[process.argv[3] ?? 'restaurant'], { send: (id, t, d) => (bots.get(id)?.hear(t, d), (bytes += d instanceof Uint8Array ? d.length + 4 : JSON.stringify(d).length), count++) }, { seed: 5 })
 for (let i = 0; i < 16; i++) {
   const prof = newProfile()
   S.join('b' + i, { name: 'B' + i, profile: prof })

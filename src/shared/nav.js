@@ -1,6 +1,8 @@
 // Walking: a 0.5 m grid over the building and flow fields (one breadth-first search per goal).
 // Every ragdoll chasing the same player reads the same field, so a crowd costs almost nothing.
-import { footprint, wallBoxes } from './layout.js'
+import { footprint, wallBoxes } from './geo.js'
+import { panesOf } from './panes.js'
+import { OBJ } from './objects.js'
 
 export const CELL = 0.5
 const PAD = 0.32 // ragdoll half width
@@ -25,6 +27,20 @@ export class Nav {
       this.block(f.x - w / 2, f.z - d / 2, f.x + w / 2, f.z + d / 2, 0.2)
     }
     this.fields = new Map()
+    // Big things ragdolls walk round while they stand: place number -> the cells they take
+    this.props = new Map()
+    for (const p of layout.places ?? []) if (p.solid) {
+      const [w, , d] = OBJ[p.t].size
+      const turned = Math.abs(Math.sin(p.r)) > 0.7
+      const was = this.solid.slice()
+      this.block(p.x - (turned ? d : w) / 2, p.z - (turned ? w : d) / 2, p.x + (turned ? d : w) / 2, p.z + (turned ? w : d) / 2, 0.2)
+      const cells = []
+      for (let c = 0; c < this.n; c++) if (this.solid[c] && !was[c]) cells.push(c)
+      this.props.set(p.i, cells)
+    }
+    // Panels are shut until somebody breaks them (see panes.js).
+    this.panes = panesOf(layout.walls).map((d) => ({ d, cells: this.doorCells(d) }))
+    for (const { cells } of this.panes) for (const c of cells) this.solid[c] = 1
   }
   cx = (i) => this.x0 + (i + 0.5) * CELL
   cz = (j) => this.z0 + (j + 0.5) * CELL

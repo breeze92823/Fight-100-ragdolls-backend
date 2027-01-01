@@ -34,7 +34,7 @@ export function openCrate(owned, rnd = Math.random) {
 export function hitBonus(cls, hit) {
   if (cls === 'brawler') return hit.k === 'f' ? 1.05 : 1
   if (cls === 'pitcher') return hit.k === 't' ? 1.1 : 1
-  if (cls === 'chef') return hit.o && hit.k !== 'x' && OBJ[hit.o]?.set === 'kitchen' ? 1.1 : 1
+  if (cls === 'chef') return hit.o && hit.k !== 'x' && (OBJ[hit.o]?.set === 'kitchen' || OBJ[hit.o]?.cook) ? 1.1 : 1
   return 1
 }
 export const maxHp = (prof) => PLAYER.hp + (prof?.cls === 'bouncer' ? 20 : 0)

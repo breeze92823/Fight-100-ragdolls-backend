@@ -4,20 +4,14 @@ import { ATTACKS, ENEMY, lv, TICK } from './balance.js'
 import { INJ } from './combat.js'
 import { left } from './economy.js'
 import { OBJ } from './objects.js'
-import { BOSSES, MOVE } from './bosses.js'
+import { MOVE } from './bosses.js'
 
 const TAU = Math.PI * 2
 const turn = (a, b, max) => {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a))
   return Math.abs(d) <= max ? b : a + Math.sign(d) * max
 }
-const CHAT = { party: 'party', kitchen: 'kitchen', office: 'office', store: 'store', toilets: 'toilets', freezer: 'freezer', stage: 'band' }
 const NEAR_WEAPONS = { waitress: ['tray', 'plate'], chef: ['pan', 'rollingpin'], band: ['guitar', 'micstand', 'drumstick'], worker: ['broom', 'box'], party: ['present', 'woodstool'], office: ['phone', 'book'] }
-export const EVENTS = [
-  { id: 'lightsout', name: 'LIGHTS OUT!', time: 22 }, { id: 'birthday', name: 'BIRTHDAY SONG!', time: 20 }, { id: 'foodfight', name: 'FOOD FIGHT!', time: 26 },
-  { id: 'rush', name: 'RUSH HOUR!', time: 24 }, { id: 'fire', name: 'KITCHEN FIRE!', time: 24 }, { id: 'inspector', name: 'HEALTH INSPECTOR!', time: 30 },
-  { id: 'powercut', name: 'POWER CUT!', time: 18 }, { id: 'burst', name: 'BURST MAIN!', time: 24 }, { id: 'heatwave', name: 'HEATWAVE!', time: 24 }, { id: 'breakdown', name: 'FREEZER BREAKDOWN!', time: 24 },
-]
 
 export class Brain {
   constructor(S) {
@@ -53,7 +47,8 @@ export class Brain {
   }
   tokens(p) {
     const l = left(p.prof)
-    return ENEMY.tokens[l > 65 ? 0 : l > 35 ? 1 : 2]
+    // Small floors: fewer attack at once, because nobody can get out of their way.
+    return ENEMY.tokens[l > 65 ? 0 : l > 35 ? 1 : 2] - (this.S.L.fewer ?? 0)
   }
   free(e) {
     e.token = false
@@ -259,7 +254,7 @@ export class Brain {
     }
     if (e.wear && T > e.wearT) (e.wear = ''), S.all('status', { e: e.id, k: '', wear: '' })
     if (e.frozen && T > e.frozen) e.frozen = 0 // or every later hit would count as one on ice
-    if (e.immune) return this.managerIdle(e, dt)
+    if (e.immune) return this.hostIdle(e, dt)
     if (e.decoy) return e.until < T ? this.popDecoy(e, null) : this.wander(e, dt)
     switch (e.st) {
       case 'calm': return this.calm(e, dt)
@@ -356,7 +351,7 @@ export class Brain {
     if (p) {
       if (e.act === 'stuck') S.say(e, 'toilets', 0.3)
       else if (s?.route) S.say(e, 'serve', 0.1)
-      else S.say(e, S.r() < 0.45 ? 'chat' : CHAT[S.L.roomAt(e.x, e.z)] ?? 'chat', 0.09)
+      else S.say(e, S.r() < 0.45 ? 'chat' : (S.L.chat ?? {})[S.L.roomAt(e.x, e.z)] ?? 'chat', 0.09)
     }
     if (s?.route && S.r() < 0.35) {
       e.leg = ((e.leg ?? 0) + 1) % s.route.length
@@ -622,8 +617,8 @@ export class Brain {
     e.until = S.t + 2.8
     S.all('crash', { e: e.id, x: e.x, z: e.z })
     S.say(e, 'hurt', 1)
-    if (e.hold && e.boss === 'driver') {
-      for (const o of S.objs.values()) if (o.t === 'shelf' && o.st === 'fixed' && Math.hypot(o.x - e.x, o.z - e.z) < 2.4) S.comeLoose(o, S.players.get(e.tgt), o.x - e.x, 0)
+    if (e.hold && S.M.bosses[e.bossN]?.topples) {
+      for (const o of S.objs.values()) if (o.t === S.M.bosses[e.bossN].topples && o.st === 'fixed' && Math.hypot(o.x - e.x, o.z - e.z) < 2.4) S.comeLoose(o, S.players.get(e.tgt), o.x - e.x, 0)
     }
     S.strike(S.players.get(e.tgt) ?? null, e, { k: 'x', part: 'head', dmg: e.hpMax * 0.045, force: 0, dx: 0.01, dz: 0.01, chain: true })
   }
@@ -631,9 +626,9 @@ export class Brain {
   // --- Bosses ------------------------------------------------------------------------------------------------------------------------
   spawnBoss(i) {
     const S = this.S
-    const b = BOSSES[i]
+    const b = S.M.bosses[i]
     let e = null
-    if (b.id === 'manager') for (const q of S.enemies.values()) if (q.boss === 'manager' && q.immune) e = q
+    if (b.idle) for (const q of S.enemies.values()) if (q.boss === b.id && q.immune) e = q
     if (!e) e = S.makeEnemy({ role: b.role, x: b.x, z: b.z })
     // A room full of players makes a boss tougher, but never a wall.
     const near = [...S.players.values()].filter((p) => p.prof.run.boss === i && left(p.prof) <= b.at).length
@@ -653,10 +648,10 @@ export class Brain {
   bossDone(e) {
     const S = this.S
     for (const q of [...S.enemies.values()]) if (q.owner === e.id && q.st !== 'ko') q.decoy ? this.popDecoy(q, null) : (q.st = 'walk')
-    if (e.boss === 'manager') S.later(20, () => this.manager())
+    if (S.M.bosses[e.bossN]?.idle) S.later(20, () => this.host())
   }
   bossTarget(e) {
-    const b = BOSSES[e.bossN]
+    const b = this.S.M.bosses[e.bossN]
     let p = this.target(e)
     if (p && p.prof.run.boss === e.bossN && Math.hypot(p.x - e.x, p.z - e.z) < 24) return p
     // Those who need this boss come first.
@@ -673,7 +668,7 @@ export class Brain {
   }
   bossChase(e, dt) {
     const S = this.S
-    const b = BOSSES[e.bossN]
+    const b = S.M.bosses[e.bossN]
     const p = this.bossTarget(e)
     const home = { x: b.x, z: b.z }
     e.phase = e.segs - Math.max(1, Math.ceil(e.hp / (e.hpMax / e.segs)))
@@ -726,7 +721,7 @@ export class Brain {
   bossFire(e, p) {
     const S = this.S
     const mv = e.bossMv
-    const b = BOSSES[e.bossN]
+    const b = S.M.bosses[e.bossN]
     e.bossMv = null
     e.st = 'rest'
     e.until = S.t + mv.rest
@@ -742,11 +737,14 @@ export class Brain {
     if (p && boss) S.say(boss, '', 0.4, boss.boss)
   }
 
-  // --- The Manager before his turn: at the desk, or in the panic room ---------------------------------------------------------------------
-  manager() {
+  // --- The last boss before the last fight: at the desk, or hidden (boss.idle) ------------------------------
+  host() {
     const S = this.S
-    for (const e of S.enemies.values()) if (e.boss === 'manager' && e.st !== 'ko') return
-    const e = S.makeEnemy({ role: 'manager', boss: 'manager', bossN: 9, name: 'The Manager', x: 20.4, z: -15.2, a: 0, act: 'desk', seat: 0.5, immune: true, scale: 1.12 })
+    const n = S.M.bosses.findIndex((b) => b.idle && S.here(b))
+    const b = S.M.bosses[n]
+    if (!b) return
+    for (const e of S.enemies.values()) if (e.boss === b.id && e.st !== 'ko') return
+    const e = S.makeEnemy({ role: b.role, boss: b.id, bossN: n, name: b.name, x: b.idle.x, z: b.idle.z, a: 0, act: 'desk', seat: 0.5, immune: true, scale: 1.12 })
     e.hp = e.hpMax = 100
     e.fresh = false
     S.all('spawn', S.eInfo(e))
@@ -762,7 +760,7 @@ export class Brain {
     S.all('dodge', { e: e.id })
     void p
   }
-  managerIdle(e, dt) {
+  hostIdle(e, dt) {
     const S = this.S
     if (!e.panic) {
       if (S.t > e.think) {
@@ -773,14 +771,15 @@ export class Brain {
       return
     }
     if (e.st === 'dummy') return
-    // Runs to the panic room door and shuts it behind him.
-    if (this.walkTo(e, 22.6, -16.6, 6.5, dt)) (e.x = 24.6), (e.z = -17), (e.a = -Math.PI / 2), (e.st = 'dummy'), (e.act = 'panic'), S.all('eact', { e: e.id, act: 'panic' })
+    // Runs to the hiding place and shuts the door.
+    const { run, hide } = S.M.bosses[e.bossN].idle
+    if (this.walkTo(e, run[0], run[1], 6.5, dt)) (e.x = hide[0]), (e.z = hide[1]), (e.a = hide[2]), (e.st = 'dummy'), (e.act = 'panic'), S.all('eact', { e: e.id, act: 'panic' })
   }
 
   // --- Small events between bosses ----------------------------------------------------------------------------------------------------------------
   events(dt) {
     const S = this.S
-    if (S.free) return
+    if (S.free || !S.M.events.length) return
     if (S.event) {
       if (S.t > S.event.until) S.all('event', { id: S.event.id, on: 0 }), (S.event = null), (S.eventT = 120 + S.r() * 60)
       else this.eventTick(dt)
@@ -788,7 +787,7 @@ export class Brain {
     }
     if (!S.players.size || S.bosses.some((b) => b.met)) return
     if ((S.eventT -= dt) > 0) return
-    const list = EVENTS.filter((v) => v.id !== S.lastEvent)
+    const list = S.M.events.filter((v) => v.id !== S.lastEvent && (v.floor ?? S.floor) === S.floor)
     const v = list[Math.floor(S.r() * list.length)]
     this.startEvent(v)
   }
@@ -797,29 +796,29 @@ export class Brain {
     S.lastEvent = v.id
     S.event = { ...v, until: S.t + v.time, k: 0 }
     S.all('event', { id: v.id, on: 1, name: v.name, t: v.time })
-    if (v.id === 'fire') for (const x of [-8, -5, -2]) S.zone('fire', x, -16.6, 1.1, v.time, null)
+    if (v.id === 'fire') for (const [x, z] of S.L.points.fire) S.zone('fire', x, z, 1.1, v.time, null)
     if (v.id === 'inspector') {
-      const e = S.makeEnemy({ role: 'inspector', x: -3, z: 14, act: 'work', name: 'Inspector', add: true })
+      const e = S.makeEnemy({ role: 'inspector', x: S.L.points.visitor[0], z: S.L.points.visitor[1], act: 'work', name: 'Inspector', add: true })
       e.st = 'walk'
       S.all('spawn', S.eInfo(e))
       S.event.e = e.id
     }
-    if (v.id === 'rush') S.spawnT = 0
+    if (v.id === 'rush' || v.id === 'visitors') S.spawnT = 0
     S.traps.event(v.id, v.time)
   }
   eventTick(dt) {
     const S = this.S
     const v = S.event
     v.k += dt
-    if (v.id === 'foodfight' && v.k > 0.8) {
+    if ((v.id === 'foodfight' || v.id === 'dodgeball') && v.k > 0.8) {
       v.k = 0
-      const ps = [...S.players.values()].filter((p) => S.vulnerable(p) && ['dining', 'party', 'kitchen', 'stage'].includes(p.room))
+      const ps = [...S.players.values()].filter((p) => S.vulnerable(p) && S.L.points.throwers.includes(p.room))
       const es = [...S.enemies.values()].filter((e) => !e.boss && !e.hold && ['calm', 'shock', 'circle', 'dummy', 'chase'].includes(e.st))
       if (!ps.length || !es.length) return
       const p = ps[Math.floor(S.r() * ps.length)]
       const near = es.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 11)
       const e = near[Math.floor(S.r() * near.length)]
-      if (e) S.shoot(e, p, S.r() < 0.6 ? 'cakeslice' : 'burgerprop', null, { dmg: 5, v: 9, off: (S.r() - 0.5) * 1.4, fx: 'cake' })
+      if (e) S.shoot(e, p, (v.id === 'dodgeball' ? ['dodgeball', 'dodgeball'] : S.L.points.food ?? ['cakeslice', 'burgerprop'])[S.r() < 0.6 ? 0 : 1], null, { dmg: 5, v: 9, off: (S.r() - 0.5) * 1.4, fx: v.id === 'foodfight' ? 'cake' : '' })
     } else if (v.id === 'birthday' && v.k > 1.4) {
       v.k = 0
       for (const e of S.enemies.values()) if (e.st === 'calm' && !e.seat && S.r() < 0.4) (e.act = 'dance'), S.all('eact', { e: e.id, act: 'dance' })

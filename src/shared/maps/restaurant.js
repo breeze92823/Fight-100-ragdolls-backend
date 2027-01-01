@@ -1,12 +1,11 @@
-// The restaurant as data: rooms, walls, doorways, furniture, where every object stands and what
-// every ragdoll does while calm. Metres, +x east, +z south. Angles: 0 looks south (+z), PI/2 east.
-const PI = Math.PI
-export const CEILING = 5
-export const DOOR_H = 2.7
-export const STAGE_H = 0.6
+// The Restaurant as data: rooms, walls, doorways, furniture, where every object stands, what every
+// ragdoll does while calm, machines, bosses and events.
+import { DOOR_H, door, doorsOf, floorOf, room, roomFinder, wall } from '../geo.js'
 
-const room = (id, name, x0, z0, x1, z1, x = {}) => ({ id, name, x0, z0, x1, z1, ...x })
-export const ROOMS = [
+const PI = Math.PI
+const STAGE_H = 0.6
+
+const ROOMS = [
   room('store', 'Storeroom', -27, -19, -15, -7),
   room('kitchen', 'Kitchen', -15, -19, 5, -7),
   room('freezer', 'Freezer', 5, -19, 13, -7),
@@ -17,9 +16,8 @@ export const ROOMS = [
   room('party', 'Party Area', 10, -7, 20, 17),
   room('stage', 'Stage', 20, -7, 27, 17, { y: STAGE_H }),
 ]
-export const ROOM = Object.fromEntries(ROOMS.map((r) => [r.id, r]))
 // Rooms that see each other through doorways or openings (the browser hides the others).
-export const SEES = {
+const SEES = {
   store: ['corridor', 'kitchen'],
   kitchen: ['store', 'freezer', 'dining', 'party', 'stage'],
   freezer: ['kitchen', 'dining', 'office', 'store'],
@@ -31,10 +29,7 @@ export const SEES = {
   stage: ['dining', 'party', 'office', 'corridor'],
 }
 
-// axis 'x' = the wall runs along x at z = at. a..b = where it runs. gaps: [from, to, kind, sill, top]
-const wall = (axis, at, a, b, sides, gaps = []) => ({ axis, at, a, b, sides, gaps })
-const door = (c, w = 2.4) => [c - w / 2, c + w / 2, 'door', 0, DOOR_H]
-export const WALLS = [
+const WALLS = [
   // North side
   wall('x', -19, -27, -15, ['out', 'store'], [[-22.2, -19.8, 'backdoor', 0, DOOR_H]]),
   wall('x', -19, -15, 5, ['out', 'kitchen']),
@@ -69,7 +64,7 @@ export const WALLS = [
 
 // --- Furniture that never moves -------------------------------------------------------------------
 // t = kind, x/z centre, w/d footprint before turning, h height, r quarter turns, solid = blocks walking.
-export const FIX = []
+const FIX = []
 const fix = (t, room, x, z, w, d, h, r = 0, extra = {}) => FIX.push({ t, room, x, z, w, d, h, r, solid: true, ...extra })
 // Dining
 fix('counter', 'dining', -4.3, -3.7, 11.4, 0.9, 1.08)
@@ -124,7 +119,7 @@ fix('safe', 'office', 26.3, -8.4, 1.1, 1.1, 1.2)
 fix('panicroom', 'office', 25, -17.2, 3.8, 3.4, 3.2)
 fix('sofa', 'office', 21.6, -7.75, 2.6, 0.9, 0.9)
 // Weapon stands: owned weapons for Cash
-export const STANDS = [
+const STANDS = [
   { id: 'flamethrower', room: 'kitchen', x: 3.6, z: -11.2 },
   { id: 'freezeray', room: 'corridor', x: -26, z: 3.0 },
   { id: 'spikedclub', room: 'office', x: 14.4, z: -14.2 },
@@ -133,7 +128,7 @@ export const STANDS = [
 for (const s of STANDS) fix('stand', s.room, s.x, s.z, 0.95, 0.95, 0.85, 0, { weapon: s.id })
 
 // --- Objects ----------------------------------------------------------------------------------------
-export const PLACES = [] // { t, x, y, z, r (angle), room, hang }
+const PLACES = [] // { t, x, y, z, r (angle), room, hang }
 const put = (t, room, x, y, z, r = 0) => PLACES.push({ t, room, x, y, z, r })
 const T_Y = 0.78
 const C_Y = 1.08
@@ -347,7 +342,7 @@ PLACES.forEach((p, i) => (p.i = i))
 
 // --- What calm ragdolls do ----------------------------------------------------------------------------
 // act: sit | stand | talk | clap | dance | cook | cashier | serve | queue | play | sing | drum | keys | work | stuck
-export const STATIONS = []
+const STATIONS = []
 const st = (role, act, room, x, z, a, extra = {}) => STATIONS.push({ i: STATIONS.length, role, act, room, x, z, a, y: 0, ...extra })
 BOOTHS.forEach(([x, z], i) => {
   st('guest', 'sit', 'dining', x - 1.05, z + 0.4, PI / 2, { seat: 0.5 })
@@ -405,60 +400,83 @@ st('guest', 'talk', 'corridor', -23.2, -2.2, PI / 2)
 st('worker', 'talk', 'corridor', -22.0, -2.2, -PI / 2)
 
 // Where new ragdolls come in, where players start, where food waits.
-export const ENTRIES = [
+const ENTRIES = [
   { id: 'entrance', room: 'dining', x: -3, z: 18.6, inX: -3, inZ: 14.2 },
   { id: 'backdoor', room: 'store', x: -21, z: -20.4, inX: -21, inZ: -17.4 },
   { id: 'toilets', room: 'toilets', x: -25.9, z: 6.1, inX: -23.4, inZ: 6.1 },
 ]
-export const SPAWN = { x: -3, z: 14.4, a: PI }
-export const FOOD = [
+const SPAWN = { x: -3, z: 14.4, a: PI }
+const FOOD = [
   { t: 'burger', x: 6.9, z: 13.0, room: 'dining' }, { t: 'pancakes', x: 0.2, z: 1.0, room: 'dining' }, { t: 'pie', x: 11.8, z: -4.2, room: 'party' }, { t: 'burger', x: 19.0, z: 13.8, room: 'party' },
   { t: 'pizza', x: -12.2, z: -9.0, room: 'kitchen' }, { t: 'pancakes', x: 1.6, z: -15.6, room: 'kitchen' }, { t: 'icepop', x: 11.6, z: -8.4, room: 'freezer' }, { t: 'burger', x: -24.8, z: -5.8, room: 'corridor' },
   { t: 'pizza', x: -19.0, z: -13.4, room: 'store' }, { t: 'pancakes', x: 16.4, z: -11.2, room: 'office' }, { t: 'burger', x: -20.0, z: 15.4, room: 'toilets' }, { t: 'pie', x: -15.8, z: -1.0, room: 'dining' },
 ]
 
-export const roomAt = (x, z) => {
-  for (const r of ROOMS) if (x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1) return r.id
-  return ''
-}
-// Floor height: the stage is raised, with one step in front of it and a riser for the drums.
-export function floorY(x, z) {
-  if (x >= 20 && x <= 27 && z >= -7 && z <= 17) return x > 23.8 && x < 26.4 && z > 3.3 && z < 6.7 ? STAGE_H + 0.22 : STAGE_H
-  if (x >= 19.35 && x < 20 && z >= -7 && z <= 17) return STAGE_H / 2
-  return 0
-}
-export const footprint = (f) => (f.r % 2 ? [f.d, f.w] : [f.w, f.d])
+// --- Traps -------------------------------------------------------------------------------------------
+// at = where the hand reaches, in = where a ragdoll put inside is kept, out = where it comes out
+const H = Math.PI / 2
+const MACHINES = [
+  { id: 'dial1', k: 'dial', room: 'kitchen', x: 4.84, y: 1.4, z: -14.35, a: -H, name: 'FREEZER DIAL' },
+  { id: 'dial2', k: 'dial', room: 'dining', x: 9.6, y: 1.4, z: -6.84, a: 0, name: 'FREEZER DIAL' },
+  { id: 'sink', k: 'sink', room: 'kitchen', x: 4.1, y: 1, z: -16.4, a: -H, name: 'SINK' },
+  { id: 'stove', k: 'stove', room: 'kitchen', x: -8.0, y: 1, z: -17.9, a: 0, name: 'STOVE', hp: 170 },
+  { id: 'oven', k: 'oven', room: 'kitchen', x: -4.9, y: 0.9, z: -17.9, a: 0, name: 'OVEN', in: [-4.9, -18.0], out: [-4.9, -16.4] },
+  { id: 'fryer', k: 'fryer', room: 'kitchen', x: -1.4, y: 1, z: -17.9, a: 0, name: 'FRYER', hp: 150, in: [-1.4, -18.1], out: [-1.4, -16.5] },
+  { id: 'fridge', k: 'fridge', room: 'kitchen', x: 4.1, y: 1.2, z: -9.6, a: -H, name: 'FRIDGE', hp: 190 },
+  { id: 'fuse', k: 'fuse', room: 'corridor', x: -26.84, y: 1.5, z: -5.4, a: H, name: 'FUSE BOX' },
+  { id: 'rail', k: 'rail', room: 'freezer', x: 8.1, y: 1.9, z: -11.4, a: 0, name: 'MEAT HOOK', in: [8.1, -11.4], end: 11.6 },
+  { id: 'cub0', k: 'cubicle', room: 'toilets', x: -24.9, y: 1.2, z: 6.1, a: H, name: 'CUBICLE', in: [-25.5, 6.1], out: [-24.1, 6.1] },
+  { id: 'cub1', k: 'cubicle', room: 'toilets', x: -24.9, y: 1.2, z: 8.0, a: H, name: 'CUBICLE', in: [-25.5, 8.0], out: [-24.1, 8.0] },
+  { id: 'cub2', k: 'cubicle', room: 'toilets', x: -24.9, y: 1.2, z: 9.9, a: H, name: 'CUBICLE', in: [-25.5, 9.9], out: [-24.1, 9.9] },
+  { id: 'cub3', k: 'cubicle', room: 'toilets', x: -24.9, y: 1.2, z: 11.8, a: H, name: 'CUBICLE', in: [-25.5, 11.8], out: [-24.1, 11.8] },
+  { id: 'panic', k: 'panic', room: 'office', x: 23.1, y: 1.3, z: -17.2, a: -H, name: 'PANIC ROOM', in: [24.8, -17.2], out: [22.3, -16.4] },
+  { id: 'amp', k: 'amp', room: 'stage', x: 25.8, y: 1.3, z: 0.4, a: -H, name: 'AMP' },
+  { id: 'winch', k: 'winch', room: 'stage', x: 21.2, y: 1.9, z: -6.84, a: 0, name: 'LIGHT WINCH' },
+]
 
-// Solid parts of a wall: the pieces beside, under and over its gaps. [x0, y0, z0, x1, y1, z1]
-export const WALL_T = 0.24
-export function wallBoxes(w, height = CEILING) {
-  const out = []
-  const box = (a, b, y0, y1) => {
-    if (b - a < 0.01 || y1 - y0 < 0.01) return
-    const t = WALL_T / 2
-    out.push(w.axis === 'x' ? [a, y0, w.at - t, b, y1, w.at + t] : [w.at - t, y0, a, w.at + t, y1, b])
-  }
-  let at = w.a
-  for (const [a, b, , sill, top] of [...w.gaps].sort((p, q) => p[0] - q[0])) {
-    box(at, a, 0, height)
-    box(a, b, 0, sill)
-    box(a, b, top, height)
-    at = b
-  }
-  box(at, w.b, 0, height)
-  return out
-}
-export const RESTAURANT = { id: 'restaurant', rooms: ROOMS, walls: WALLS, fix: FIX, places: PLACES, stations: STATIONS, entries: ENTRIES, spawn: SPAWN, food: FOOD, stands: STANDS, floorY, roomAt, bounds: [-28, -21, 28, 20] }
+// Floor height: the drums' riser, the stage, one step in front of it. The riser is furniture with its own box.
+const RAISED = [[23.8, 3.3, 26.4, 6.7, STAGE_H + 0.22, 'fix'], [20, -7, 27, 17, STAGE_H], [19.35, -7, 20, 17, STAGE_H / 2]]
 
-// --- The practice room (dev: ?gym): one plain room, a few ragdolls, the first six objects ----------------
-const gymPlaces = []
-;[['table', 0, 0, -2, 0], ['table', 4, 0, 1, 0], ['chair', 0, 0, -0.9, PI], ['chair', 4, 0, 2.1, PI], ['chair', -4, 0, 2, 1], ['bottle', 0, 0, 0, 0]].forEach(([t, x, y, z, r]) => t !== 'bottle' && gymPlaces.push({ t, x, y, z, r, room: 'gym' }))
-for (let i = 0; i < 5; i++) gymPlaces.push({ t: ['soda', 'plate', 'pan', 'plate', 'soda'][i], x: -0.4 + i * 0.2, y: 0.78, z: -2.2 + (i % 2) * 0.35, r: 0, room: 'gym' }, { t: ['pan', 'plate', 'soda', 'plate', 'pan'][i], x: 3.6 + i * 0.2, y: 0.78, z: 0.8 + (i % 2) * 0.35, r: 0, room: 'gym' })
-gymPlaces.push({ t: 'fan', x: -3, y: 4.1, z: -2, r: 0, room: 'gym' }, { t: 'fan', x: 3, y: 4.1, z: -4, r: 0, room: 'gym' })
-gymPlaces.forEach((p, i) => (p.i = i))
-export const GYM = {
-  id: 'gym', rooms: [room('gym', 'Practice Room', -9, -9, 9, 9)],
-  walls: [wall('x', -9, -9, 9, ['out', 'gym']), wall('x', 9, -9, 9, ['gym', 'out']), wall('z', -9, -9, 9, ['out', 'gym']), wall('z', 9, -9, 9, ['gym', 'out'])],
-  fix: [], places: gymPlaces, stations: [[-1.5, -4], [1.5, -4.5], [0, -6], [-5, -1], [5.5, -2]].map(([x, z], i) => ({ i, role: 'guest', act: 'stand', room: 'gym', x, z, a: 0, y: 0 })),
-  entries: [{ id: 'a', room: 'gym', x: 0, z: -8, inX: 0, inZ: -7 }], spawn: { x: 0, z: 5, a: PI }, food: [{ t: 'burger', x: 7, z: 7, room: 'gym' }], stands: [], floorY: () => 0, roomAt: (x, z) => (Math.abs(x) < 9 && Math.abs(z) < 9 ? 'gym' : ''), bounds: [-10, -10, 10, 10], alive: 5,
+const LAYOUT = {
+  id: 'restaurant', rooms: ROOMS, sees: SEES, walls: WALLS, fix: FIX, places: PLACES, stations: STATIONS, entries: ENTRIES, spawn: SPAWN, food: FOOD, stands: STANDS, bounds: [-28, -21, 28, 20],
+  raised: RAISED, floorY: floorOf(RAISED), roomAt: roomFinder(ROOMS),
+  blocks: [[26.6, 0, -7, 27, 5, 17]], // solid, but neither wall nor furniture: behind the star backdrop
+  main: 'dining', // where somebody counts as being when no room fits
+  crowd: ['guest', 'party', 'family'], // roles without a job: they fill up last
+  machines: MACHINES, doors: doorsOf(WALLS, 'freezer', ['store,kitchen']),
+  // The room that is shut to do something to everybody inside. near = the dial somebody at z walks to.
+  lock: { room: 'freezer', kind: 'cold', near: (x, z) => (z > -7 ? 'dial2' : 'dial1'), out: { x: 8, z: -5.4, r: 1 } },
+  // What the rooms talk about
+  chat: { party: 'party', kitchen: 'kitchen', office: 'office', store: 'store', toilets: 'toilets', freezer: 'freezer', stage: 'band' },
+  music: 'stage', // speakers here carry the sound wave
+  points: {
+    random: ['stove', 'oven', 'fryer', 'amp', 'rail', 'winch'], // one starts supercharged, one out of order
+    leaks: [-14, -1, 22, 14], // x, z, width, depth: fires and leaks of the last act
+    fire: [[-8, -16.6], [-5, -16.6], [-2, -16.6]], visitor: [-3, 14], throwers: ['dining', 'party', 'kitchen', 'stage'],
+    burst: [[-10, 1.5], [3, 5.5], [-3, 12.5], [14, -2]], ice: [[8, -5.4], [3.6, -12.6], [14.4, -10]],
+    flood: { room: 'toilets', x: -21.4, z: 10.6, r: 5.2 },
+  },
 }
+
+// --- Bosses and events ---------------------------------------------------------------------------------
+// weak = the kind of trap that hurts most; idle = is there before its turn, and hides; cold = the cold does nothing
+const B = (id, at, name, role, room, x, z, hp, segs, moves, x2 = {}) => ({ id, at, name, role, room, x, z, hp, segs, moves, speed: 2.9, ...x2 })
+const BOSSES = [
+  B('biker', 93, 'The Biker', 'biker', 'dining', 2.2, 11.6, 950, 4, ['swipe', 'slam', 'charge', 'charge'], { scale: 1.2, weak: 'slip' }),
+  B('waiter', 84, 'The Head Waiter', 'waiter', 'dining', -8.4, 7.0, 1150, 4, ['trays', 'trayspin', 'trays'], { keep: 5.5, hold: 'tray', weak: 'slam' }),
+  B('chef', 75, 'The Head Chef', 'headchef', 'kitchen', -5, -15.8, 1300, 4, ['flambe', 'panclap', 'swipe'], { guard: true, hold: 'pan', scale: 1.2, weak: 'freezer' }),
+  B('butcher', 65, 'The Butcher', 'butcher', 'freezer', 9, -12.9, 1400, 4, ['hamspin', 'slide', 'icicles'], { hold: 'ham', scale: 1.25, weak: 'fire', cold: true }),
+  B('plumber', 55, 'The Plumber', 'plumber', 'toilets', -21, 11, 1450, 4, ['burst', 'plunge', 'swipe', 'burst'], { hold: 'plunger', scale: 1.15, weak: 'zap' }),
+  B('driver', 45, 'The Delivery Driver', 'driver', 'store', -20.6, -12.6, 1500, 4, ['ram', 'parcels', 'swipe'], { hold: 'handtruck', scale: 1.18, weak: 'pin', topples: 'shelf' }),
+  B('clown', 35, 'The Party Clown', 'clown', 'party', 15, 9.6, 1500, 4, ['decoys', 'bombs', 'cakes', 'swipe'], { keep: 3.6, scale: 1.12, weak: 'hot' }),
+  B('rockstar', 25, 'The Rock Star', 'rockstar', 'stage', 23, 7, 1500, 4, ['soundwave', 'guitarslam', 'hop', 'soundwave'], { hold: 'guitar', scale: 1.15, weak: 'zap' }),
+  B('security', 12, 'The Head of Security', 'security', 'dining', -3, 12.6, 1700, 4, ['grab', 'guards', 'charge', 'swipe'], { scale: 1.28, weak: 'slip' }),
+  B('manager', 1, 'The Manager', 'manager', 'office', 20.4, -10.4, 2300, 4, ['golf', 'swipe', 'guards', 'deskflip', 'tantrum', 'overtime'], { hold: 'golfclub', scale: 1.15, pause: 0.7, weak: 'slam', guards: 'office', idle: { x: 20.4, z: -15.2, run: [22.6, -16.6], hide: [24.6, -17, -Math.PI / 2] } }),
+]
+const EVENTS = [
+  { id: 'lightsout', name: 'LIGHTS OUT!', time: 22 }, { id: 'birthday', name: 'BIRTHDAY SONG!', time: 20 }, { id: 'foodfight', name: 'FOOD FIGHT!', time: 26 },
+  { id: 'rush', name: 'RUSH HOUR!', time: 24 }, { id: 'fire', name: 'KITCHEN FIRE!', time: 24 }, { id: 'inspector', name: 'HEALTH INSPECTOR!', time: 30 },
+  { id: 'powercut', name: 'POWER CUT!', time: 18 }, { id: 'burst', name: 'BURST MAIN!', time: 24 }, { id: 'heatwave', name: 'HEATWAVE!', time: 24 }, { id: 'breakdown', name: 'FREEZER BREAKDOWN!', time: 24 },
+]
+
+export const RESTAURANT = { id: 'restaurant', floors: [LAYOUT], bosses: BOSSES, events: EVENTS }

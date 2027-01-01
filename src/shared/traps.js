@@ -7,7 +7,8 @@
 import { CASH, CLASS, lv } from './balance.js'
 import { EFFECTS, OBJ } from './objects.js'
 import { num, r2 } from './place.js'
-import { BOSS_PIN, COMBOS, COOLDOWN, DOOR, DOORS, FIRST_COMBO, FREEZER, HOLD_IN, MACHINES, masteryOf, MEMORY, PINS, SPECIALS, STANDING, TIPS, twistOf, UPGRADES, VARIETY, WEAK, WEAK_MUL } from './trapdata.js'
+import { MACHINE_RULES } from './machines.js'
+import { BOSS_PIN, COMBOS, COOLDOWN, DOOR, FIRST_COMBO, FREEZER, HOLD_IN, masteryOf, MEMORY, PINS, SPECIALS, STANDING, TIPS, twistOf, UPGRADES, VARIETY, WEAK_MUL } from './trapdata.js'
 
 const OPEN = 0
 const CLOSED = 1
@@ -20,9 +21,13 @@ const ang = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 export class Traps {
   constructor(S) {
     this.S = S
-    const on = S.L.id === 'restaurant'
-    this.doors = on ? DOORS.map((d) => ({ d, i: d.i, s: OPEN, hp: DOOR.hp, back: 0, hold: 0, barr: false, crack: 0, bangT: 0, cells: S.nav.doorCells(d) })) : []
-    this.mach = new Map(on ? MACHINES.map((m) => [m.id, { m, id: m.id, hp: m.hp ?? 0, stage: 0, cd: 0, e: 0, sup: false }]) : [])
+    const { doors, machines, points, lock } = S.L
+    const on = doors.length > 0
+    this.lock = lock ?? null // the lock-in room of this floor
+    this.doors = doors.map((d) => ({ d, i: d.i, s: OPEN, hp: DOOR.hp, back: 0, hold: 0, barr: false, crack: 0, bangT: 0, cells: S.nav.doorCells(d) }))
+    this.mach = new Map(machines.map((m) => [m.id, { m, id: m.id, hp: m.hp ?? 0, stage: 0, cd: 0, e: 0, sup: false }]))
+    // The lift's door stays shut, and nobody can open or break it, until the floor is done.
+    for (const D of this.doors) if (D.d.lift) (D.s = CLOSED), this.S.nav.setCells(D.cells, true)
     this.fz = { on: false, cold: 0, until: 0, cd: 0, by: '' }
     this.mem = {}
     this.comboT = {}
@@ -32,8 +37,8 @@ export class Traps {
     this.twist = twistOf(S.now())
     this.steps = [0.5, 0]
     // Every fight starts a little different: one machine is supercharged, one is out of order for a while.
-    if (on) {
-      const list = ['stove', 'oven', 'fryer', 'amp', 'rail', 'winch']
+    if (on && points.random.length > 1) {
+      const list = points.random
       const a = Math.floor(S.r() * list.length)
       this.mach.get(list[a]).sup = true
       this.mach.get(list[(a + 1 + Math.floor(S.r() * (list.length - 1))) % list.length]).cd = 90 + S.r() * 90
@@ -91,7 +96,7 @@ export class Traps {
     const S = this.S
     if (!S.enemies.has(e.id) || e.st === 'ko') return
     dmg *= this.power(p, tactic)
-    if (e.boss && WEAK[e.boss] === tactic) (dmg *= WEAK_MUL), S.all('weak', { e: e.id })
+    if (e.boss && S.M.bosses[e.bossN]?.weak === tactic) (dmg *= WEAK_MUL), S.all('weak', { e: e.id })
     if (p) p.how = 'trap:' + tactic
     return S.strike(p, e, { k: 'x', o: '', src: o, part: 'body', dmg, force, dx: dx || 0.01, dz: dz || 0.01, chain: true })
   }
@@ -132,8 +137,10 @@ export class Traps {
       if (D) {
         const { x, z } = D.d
         if (Math.hypot(x - p.x, z - p.z) > reach + 0.4) return
+        if (D.d.lift) return D.s === CLOSED ? this.no(p, 'lift') : undefined
         if (m.do === 'hold') return void (p.holdDoor = m.on ? D.i + 1 : 0)
         if (S.t < (D.t ?? 0)) return
+        if (this.lockT > S.t && D.s === CLOSED) return this.no(p, 'detention', this.lockT - S.t)
         D.t = S.t + 0.35
         if (m.do === 'bash') return D.s === CLOSED ? this.kick(D, p) : D.s === JAM ? this.sandwich(D, p) : D.s === OPEN && this.shut(D, p, true)
         return D.s === OPEN ? this.shut(D, p) : D.s === JAM ? this.sandwich(D, p) : D.s === CLOSED && this.open(D, p)
@@ -226,6 +233,11 @@ export class Traps {
     if (hit) this.used(p, 'slam', hit)
     this.tellDoor(D, 'shut', p, { hit })
   }
+  unlock(D) {
+    D.s = OPEN
+    this.setNav(D, false)
+    this.tellDoor(D, 'open')
+  }
   open(D, p, k = 'open') {
     if (D.s !== CLOSED && D.s !== JAM) return
     D.s = OPEN
@@ -273,11 +285,11 @@ export class Traps {
   }
   // Somebody cannot get where they want to go: a door is shut. Returns false when no door is to blame.
   stuck(e) {
-    if (!this.doors.some((D) => D.s === CLOSED || D.s === JAM)) return false
+    if (!this.doors.some((D) => !D.d.lift && (D.s === CLOSED || D.s === JAM))) return false
     const nav = this.S.nav
     let best = null
     let bd = 65535
-    for (const D of this.doors) if (D.s === CLOSED || D.s === JAM) for (const side of [-1, 1]) {
+    for (const D of this.doors) if (!D.d.lift && (D.s === CLOSED || D.s === JAM)) for (const side of [-1, 1]) {
       const [x, z] = this.spot(D, side)
       const f = nav.to(x, z)
       const c = f[nav.nearest(e.x, e.z)]
@@ -489,17 +501,21 @@ export class Traps {
     } else f.cold = Math.max(0, f.cold - dt * 0.12)
     if (S.tickN % 8 === 0 && (f.on || f.cold > 0)) S.all('freezer', this.fInfo())
     if (!f.on && f.cold <= 0) return
+    const cold = this.lock.kind === 'cold'
     const level = f.cold >= 1 ? 3 : f.cold > 0.4 ? 2 : f.cold > 0.05 ? 1 : 0
     let n = 0
     for (const e of S.enemies.values()) {
-      if (e.st === 'ko' || e.immune || e.decoy || e.boss === 'butcher') continue
+      if (e.st === 'ko' || e.immune || e.decoy || S.M.bosses[e.bossN]?.cold) continue
       const half = e.trap?.k === 'wedge' && this.doors[e.trap.door].d.cold
-      if (!half && S.L.roomAt(e.x, e.z) !== 'freezer') continue
-      e.cold = level
-      e.coldT = T + 5
-      if (half && level > 1) this.combo(p, 'coldfeet', e.x, e.z), T > (e.nipT ?? 0) && ((e.nipT = T + 1.2), this.strike(p, e, 'freezer', 16, 0))
-      if (level === 2 && T > (e.brrT ?? 0)) (e.brrT = T + 3 + S.r() * 3), S.say(e, 'cold', 0.5)
-      if (level === 3 && !(e.solid > T)) {
+      if (!half && S.L.roomAt(e.x, e.z) !== this.lock.room) continue
+      if (cold) (e.cold = level), (e.coldT = T + 5)
+      if (cold && half && level > 1) this.combo(p, 'coldfeet', e.x, e.z), T > (e.nipT ?? 0) && ((e.nipT = T + 1.2), this.strike(p, e, 'freezer', 16, 0))
+      if (level === 2 && T > (e.brrT ?? 0)) (e.brrT = T + 3 + S.r() * 3), S.say(e, cold ? 'cold' : 'stuffy', 0.5)
+      if (level === 3 && !cold) {
+        if (e.fullT > T || e.st === 'held' || e.st === 'trap') continue
+        this.full(p, e)
+        n++
+      } else if (level === 3 && !(e.solid > T)) {
         S.toughen(e, p)
         if (e.boss) this.strike(p, e, 'freezer', 40, 0), S.status(e, 'frozen', 5, p, ''), (e.solid = T + 6)
         else (e.solid = T + FREEZER.solid), this.strike(p, e, 'freezer', 26, 0), e.st !== 'ko' && S.status(e, 'frozen', FREEZER.solid, p, '')
@@ -507,8 +523,8 @@ export class Traps {
       } else if (level && !BUSY.includes(e.st) && !e.boss && this.sealed() && e.st !== 'bang' && !(e.solid > T)) S.brain.rise(e), this.stuck(e)
     }
     if (n) this.used(p, 'freezer', n), n >= 3 && p && S.goal(p, 'freeze3')
-    if (level > 1 && S.tickN % 22 === 0) for (const q of S.players.values()) if (q.room === 'freezer') S.hurt(q, FREEZER.hurt, null, 'cold', q.x, q.z)
-    if (level > 1) for (const z of S.zones) if (z.k === 'water' && S.L.roomAt(z.x, z.z) === 'freezer') S.dropZone(z), S.zone('ice', z.x, z.z, z.r, 20, p), this.combo(p, 'icerink', z.x, z.z)
+    if (level > 1 && S.tickN % 22 === 0) for (const q of S.players.values()) if (q.room === this.lock.room) S.hurt(q, FREEZER.hurt, null, this.lock.kind, q.x, q.z)
+    if (cold && level > 1) for (const z of S.zones) if (z.k === 'water' && S.L.roomAt(z.x, z.z) === this.lock.room) S.dropZone(z), S.zone('ice', z.x, z.z, z.r, 20, p), this.combo(p, 'icerink', z.x, z.z)
   }
   // A heavy hit on somebody who is frozen solid
   shatter(p, e, hit) {
@@ -713,6 +729,7 @@ export class Traps {
   // --- Machines ------------------------------------------------------------------------------------------------------------------------------
   bash(M, p, dmg) {
     const S = this.S
+    if (this['kick_' + M.m.k]?.(M, p)) return
     if (!M.m.hp || M.stage === 3 || S.t < (M.bashT ?? 0)) return
     M.bashT = S.t + 0.2
     M.hp -= Math.max(4, Math.min(45, dmg))
@@ -730,6 +747,7 @@ export class Traps {
       S.spawnObj('hotpipe', x + 0.6, 0.8, z)
       S.later(0.9, () => S.zone('gas', x, z + 0.4, 2.8, 14, p))
     } else if (M.m.k === 'fryer') S.zone('slip', x, z, 2, 24, p, { oil: 1 }), S.spawnObj('fryerbasket', x, 0.8, z)
+    else if (this['burst_' + M.m.k]) this['burst_' + M.m.k](M, p, x, z)
     else if (M.m.k === 'fridge') S.spawnObj('fridgedoor', x, 0.6, z), S.dropFood(x, z + 1, 'pie')
   }
   putIn(M, p) {
@@ -737,7 +755,7 @@ export class Traps {
     const e = S.enemies.get(p.holdE)
     if (!e) return this.no(p, 'ragdoll')
     if (!this.ready(M, p)) return
-    if (M.m.k === 'panic' && [...S.enemies.values()].some((q) => q.boss === 'manager' && q.panic && q.immune)) return this.no(p, 'taken')
+    if (M.m.k === 'panic' && [...S.enemies.values()].some((q) => q.panic && q.immune)) return this.no(p, 'taken')
     const [x, z] = M.m.in
     S.letGo(e)
     if (!this.trap(p, e, M.m.k, HOLD_IN[M.m.k], null, { x, z, a: M.m.a, m: M.id })) return
@@ -764,7 +782,7 @@ export class Traps {
   railRun(e, dt) {
     const S = this.S
     const R = e.trap.run
-    const M = this.mach.get('rail')
+    const M = this.mach.get(e.trap.m)
     const p = S.players.get(R.by) ?? null
     R.t += dt
     const u = R.t / 1.7
@@ -811,6 +829,7 @@ export class Traps {
       if (e.st !== 'ko') S.status(e, 'blind', 4, p, '')
       S.zone('foam', M.m.out[0], M.m.out[1], 2, 10, p)
     } else if (k === 'cubicle') this.strike(p, e, 'machine', 14, 0)
+    else this['out_' + k]?.(M, e, p, mul, dx, dz)
   }
   use_amp(M, p) {
     const S = this.S
@@ -862,9 +881,11 @@ export class Traps {
   // A lot of water in the toilets becomes one big flood.
   flood(p) {
     const S = this.S
-    if (S.t < (this.floodT ?? 0) || S.zones.filter((z) => z.k === 'water' && S.L.roomAt(z.x, z.z) === 'toilets').length < 2) return
+    const F = S.L.points?.flood
+    if (!F) return
+    if (S.t < (this.floodT ?? 0) || S.zones.filter((z) => z.k === 'water' && S.L.roomAt(z.x, z.z) === F.room).length < 2) return
     this.floodT = S.t + 45
-    S.zone('water', -21.4, 10.6, 5.2, 32, p, { flood: 1 })
+    S.zone('water', F.x, F.z, F.r, 32, p, { flood: 1 })
     for (const M of this.mach.values()) {
       const e = M.m.k === 'cubicle' && S.enemies.get(M.e)
       if (e) this.strike(p, e, 'machine', 40, 0)
@@ -917,14 +938,14 @@ export class Traps {
         const z = S.zones.filter((q) => q.k === 'fire' && Math.hypot(q.x - e.x, q.z - e.z) < 16)[0]
         if (z) this.errand(e, { k: 'fire', x: z.x, z: z.z, near: z.r + 1.2, need: 1, speed: 4.4, fn: () => S.zones.includes(z) && S.dropZone(z, 'steam') }, 10), S.say(e, 'fireman', 0.8)
       } else if (e.sp === 'electrician') {
-        const M = this.mach.get('fuse')
+        const M = [...this.mach.values()].find((q) => q.m.k === 'fuse')
         if (M?.stage === 3) this.errand(e, { k: 'fuse', x: M.m.x + 0.8, z: M.m.z, need: 2.5, fn: () => M.stage === 3 && this.repair(M) }, 25)
       } else if (e.sp === 'coward' && e.anger && S.t > (e.hideT ?? 0)) (e.hideT = S.t + 14), S.brain.runAway(e, S.players.get(e.tgt))
       else if (e.sp === 'trickster' && this.fz.cd < S.t && !this.fz.on && S.t > (e.trickT ?? 0)) {
-        const p = [...S.players.values()].find((q) => q.room === 'freezer' && S.vulnerable(q))
+        const p = [...S.players.values()].find((q) => q.room === this.lock?.room && S.vulnerable(q))
         if (!p) continue
         e.trickT = S.t + 30
-        const m = this.mach.get(e.z > -7 ? 'dial2' : 'dial1').m
+        const m = this.mach.get(this.lock.near(e.x, e.z)).m
         this.errand(e, { k: 'trick', x: m.x + Math.sin(m.a), z: m.z + Math.cos(m.a), need: 0.5, speed: 5, fn: () => {
           for (const D of this.doors) if (D.d.cold && D.s === OPEN) this.shut(D, null)
           if (this.sealed()) this.startFreezer(null), S.say(e, 'trick', 1)
@@ -959,11 +980,12 @@ export class Traps {
   // Walking speed: something heavy in the hands, cold legs, a temper after breaking out
   pace(e) {
     const o = e.hold && !e.boss ? OBJ[this.S.objs.get(e.hold)?.t]?.cls : ''
-    return (o === 'huge' ? 0.65 : o === 'heavy' ? 0.82 : 1) * (e.coldT > this.S.t ? [1, 0.85, 0.5, 0.35][e.cold] : 1) * (e.rage > this.S.t ? 1.4 : 1) * (this.S.event?.id === 'heatwave' ? 0.85 : 1)
+    return (o === 'huge' ? 0.65 : o === 'heavy' ? 0.82 : 1) * (e.coldT > this.S.t ? [1, 0.85, 0.5, 0.35][e.cold] : 1) * (e.rage > this.S.t ? 1.4 : 1) * (e.pink > this.S.t ? 0.6 : 1) * (this.S.event?.id === 'heatwave' ? 0.85 : 1)
   }
 
   // --- Time ----------------------------------------------------------------------------------------------------------------------------------------------------
   tick(dt) {
+    if (this.on) this.tickMachines(dt)
     if (!this.on) return
     const S = this.S
     for (const k in this.mem) if ((this.mem[k] -= dt / MEMORY.fade) <= 0) delete this.mem[k]
@@ -989,13 +1011,14 @@ export class Traps {
     if (act !== this.act) {
       this.act = act
       S.all('act', { n: act })
-      if (act === 2) for (const D of this.doors.filter((q) => !q.d.cold && q.s === OPEN).sort(() => S.r() - 0.5).slice(0, 2)) this.shut(D, null)
+      if (act === 2) for (const D of this.doors.filter((q) => !q.d.cold && !q.d.lift && q.s === OPEN).sort(() => S.r() - 0.5).slice(0, 2)) this.shut(D, null)
       this.actT = S.t + 14
     }
     if (act < 3 || S.t < this.actT || S.bosses.some((b) => b.met)) return
     // The wrecked room: something burns or leaks now and then, always announced.
     this.actT = S.t + 26 + S.r() * 14
-    const c = S.nav.nearest(-14 + S.r() * 22, -1 + S.r() * 14)
+    const [lx, lz, lw, ld] = S.L.points.leaks
+    const c = S.nav.nearest(lx + S.r() * lw, lz + S.r() * ld)
     const x = S.nav.cx(c % S.nav.w)
     const z = S.nav.cz((c / S.nav.w) | 0)
     const fire = S.r() < 0.5
@@ -1005,13 +1028,15 @@ export class Traps {
   event(id, time) {
     const S = this.S
     if (!this.on) return
+    this.mapEvent(id, time)
     if (id === 'powercut') S.all('dark', { t: time })
-    else if (id === 'burst') for (const [x, z] of [[-10, 1.5], [3, 5.5], [-3, 12.5], [14, -2]]) S.all('drop', { x, z, k: 'water', t: 1 }), S.later(1, () => S.zone('water', x, z, 2.4, time, null))
+    else if (id === 'burst') for (const [x, z] of S.L.points.burst) S.all('drop', { x, z, k: 'water', t: 1 }), S.later(1, () => S.zone('water', x, z, 2.4, time, null))
     else if (id === 'heatwave') (this.fz.cold = 0), (this.fz.on = false)
     else if (id === 'breakdown') {
       this.fz.cd = 0
-      for (const [x, z] of [[8, -5.4], [3.6, -12.6], [14.4, -10]]) S.zone('ice', x, z, 1.8, time, null)
+      for (const [x, z] of S.L.points.ice) S.zone('ice', x, z, 1.8, time, null)
     }
   }
 }
+Object.assign(Traps.prototype, MACHINE_RULES)
 void CLASS, EFFECTS, lv

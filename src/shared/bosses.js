@@ -1,5 +1,5 @@
-// The ten bosses as data, and their special moves. Each move: warning time, range, what happens.
-import { OBJ } from './objects.js'
+// The special moves of bosses, shared by all maps. Each move: warning time, range, what happens.
+// The bosses themselves are in the maps.
 
 const near = (p, e) => Math.hypot(p.x - e.x, p.z - e.z)
 const melee = (range, dmg, push, heavy) => (S, e, p, B) => {
@@ -43,7 +43,28 @@ const ring = (r, dmg, k = 'ring') => (S, e) => {
 const volley = (t, n, gap, opts) => (S, e, p) => {
   for (let i = 0; i < n; i++) S.later(i * gap, () => e.st !== 'ko' && e.st !== 'down' && S.players.has(p.id) && S.shoot(e, p, Array.isArray(t) ? t[i % t.length] : t, null, { off: i % 2 ? 0.25 : 0, ...opts }))
 }
-const speakers = (S) => [...S.objs.values()].filter((o) => o.t === 'speaker' && (o.st === 'placed' || o.st === 'loose') && S.L.roomAt(o.x, o.z) === 'stage').length
+const speakers = (S) => [...S.objs.values()].filter((o) => o.t === 'speaker' && (o.st === 'placed' || o.st === 'loose') && S.L.roomAt(o.x, o.z) === S.L.music).length
+
+const helpers = (S, e) => [...S.enemies.values()].filter((q) => q.owner === e.id && q.st !== 'ko').length
+function call(S, e, p, role, n) {
+  for (let i = 0; i < n; i++) {
+    const g = S.makeEnemy({ role, x: e.x + (i ? 1.4 : -1.4), z: e.z, name: '', add: true, owner: e.id, mood: 0.6 })
+    g.st = 'chase'
+    S.unstick(g)
+    S.all('spawn', S.eInfo(g))
+    Object.assign(g, { anger: 1, tgt: p.id, calmT: S.t + 30 })
+  }
+}
+const puddle = (S, x, z, k, r, time, after) => S.later(after, () => S.L.roomAt(x, z) && S.zone(k, x, z, r, time, null))
+const caseBy = (S, p) => [...S.objs.values()].find((o) => o.t === 'bookcase' && o.st === 'fixed' && Math.abs(o.z - p.z) < 1.6 && Math.abs(o.x - p.x) < 2.6)
+// Circles on the floor where the player stands; something comes down there.
+const drops = (n, dmg, k, hurt = 'ice') => (S, e, p) => {
+  for (let i = 0; i < n; i++) S.later(0.2 + i * 0.35, () => {
+    const { x, z } = p
+    S.all('drop', { x, z, k, t: 0.8 })
+    S.later(0.8 + p.rtt, () => near(p, { x, z }) < 0.9 && S.judge(p, e, dmg, { x: p.x, z: p.z, heavy: true, k: hurt }))
+  })
+}
 
 export const MOVE = {
   swipe: { wind: 0.75, rest: 0.8, range: 2.5, fire: melee(2.7, 18, 4) },
@@ -109,7 +130,7 @@ export const MOVE = {
   } },
   guards: { wind: 1.0, rest: 1.2, range: 18, blind: true, when: (S, e) => [...S.enemies.values()].filter((q) => q.owner === e.id && q.st !== 'ko').length < 1, fire: (S, e, p) => {
     for (let i = 0; i < 2; i++) {
-      const g = S.makeEnemy({ role: e.boss === 'manager' ? 'office' : 'guard', x: e.x + (i ? 1.4 : -1.4), z: e.z, name: '', add: true, owner: e.id, mood: 0.6 })
+      const g = S.makeEnemy({ role: S.M.bosses[e.bossN]?.guards ?? 'guard', x: e.x + (i ? 1.4 : -1.4), z: e.z, name: '', add: true, owner: e.id, mood: 0.6 })
       g.st = 'chase'
       S.unstick(g)
       S.all('spawn', S.eInfo(g))
@@ -122,19 +143,55 @@ export const MOVE = {
   deskflip: { wind: 1.2, rest: 1.3, range: 10, phase: 1, fire: ring(6.5, 22) },
   tantrum: { wind: 1.1, rest: 1.0, range: 14, min: 2, phase: 2, fire: volley(['typewriter', 'trophy', 'monitor', 'book', 'plant'], 5, 0.36, { dmg: 15, v: 11.5, back: 60 }) },
   overtime: { wind: 1.0, rest: 0.9, range: 14, min: 2.5, phase: 2, fire: dash(12, 1.2, 24, 1, { crash: true }) },
+  // --- The School
+  whistle: { wind: 0.9, rest: 1.1, range: 18, blind: true, when: (S, e) => helpers(S, e) < 2, fire: (S, e, p) => (S.all('whistle', { e: e.id }), call(S, e, p, S.M.bosses[e.bossN].calls ?? 'guest', 2)) },
+  gravy: { wind: 0.95, rest: 1.2, range: 12, blind: true, fire: (S, e, p) => (S.all('drop', { x: p.x, z: p.z, k: 'water', t: 0.7 }), puddle(S, p.x, p.z, 'slip', 2, 12, 0.7), S.later(0.7, () => S.judge(p, e, 10, { x: e.x, z: e.z, k: 'water', push: 2 }))) },
+  flasks: { wind: 0.85, rest: 1.4, range: 15, min: 2, fire: (S, e, p, B) => {
+    volley(['flaskgreen', 'flaskorange', 'flaskpurple'], 3, 0.5, { dmg: 11, v: 10, back: 55 })(S, e, p, B)
+    ;['slip', 'fire', 'smoke'].forEach((k, i) => puddle(S, p.x + (S.r() - 0.5) * 2.4, p.z + (S.r() - 0.5) * 2.4, k, k === 'fire' ? 1 : 1.5, k === 'fire' ? 4 : 9, 0.9 + i * 0.5))
+  } },
+  books: { wind: 0.75, rest: 1.3, range: 15, min: 1.8, fire: volley('book', 4, 0.32, { dmg: 11, v: 12, back: 50 }) },
+  shhh: { wind: 1.05, rest: 1.1, range: 10, blind: true, fire: (S, e, p, B) => (S.say(e, '', 1, e.boss), ring(8, 17)(S, e, p, B)) },
+  // The nearest bookcase still standing goes over, towards the player.
+  casepush: { wind: 1.1, rest: 1.3, range: 14, blind: true, when: (S, e, p) => !!caseBy(S, p), fire: (S, e, p) => {
+    const o = caseBy(S, p)
+    if (o) S.all('drop', { x: o.x + Math.sign(p.x - o.x) * 1.1, z: o.z, k: 'dust', t: 0.4 }), S.later(0.4, () => o.st === 'fixed' && S.comeLoose(o, null, Math.sign(p.x - o.x) || 1, 0))
+  } },
+  dodgeballs: { wind: 0.8, rest: 1.3, range: 16, min: 2.4, fire: volley('dodgeball', 5, 0.26, { dmg: 10, v: 13, back: 48 }) },
+  trophies: { wind: 0.85, rest: 1.3, range: 14, min: 2.2, fire: volley(['trophy', 'globe', 'trophy'], 3, 0.38, { dmg: 14, v: 12, back: 54 }) },
+  // All doors shut and stay shut for 8 seconds.
+  detention: { wind: 1.1, rest: 0.9, range: 16, blind: true, phase: 1, when: (S) => S.t > (S.traps.lockT ?? 0) + 25, fire: (S, e) => {
+    S.traps.lockT = S.t + 8
+    S.say(e, '', 1, e.boss)
+    S.all('locked', { t: 8 })
+    for (const D of S.traps.doors) if (D.s === 0) S.traps.shut(D, null)
+  } },
+  // --- The Tower
+  onemore: { wind: 1.0, rest: 1.1, range: 9, blind: true, fire: (S, e, p, B) => (S.say(e, '', 1, e.boss), ring(7.5, 16)(S, e, p, B)) },
+  papers: { wind: 0.75, rest: 1.2, range: 15, min: 2, fire: volley(['book', 'laptop', 'book'], 4, 0.3, { dmg: 11, v: 12, back: 50 }) },
+  keyboards: { wind: 0.8, rest: 1.3, range: 15, min: 2, fire: volley(['pckeys', 'pckeys', 'monitor'], 3, 0.4, { dmg: 13, v: 11.5, back: 52 }) },
+  whip: { wind: 0.9, rest: 1.1, range: 3.8, fire: melee(4, 19, 5) },
+  floorsparks: { wind: 1.0, rest: 1.4, range: 14, blind: true, fire: drops(4, 12, 'bolt', 'shock') },
+  spin: { wind: 1.0, rest: 1.4, range: 3.4, fire: melee(3.5, 24, 8, true) },
+  // A long line on the floor: step aside.
+  laser: { wind: 1.0, rest: 1.3, range: 18, fire: (S, e, p) => {
+    const a = Math.atan2(p.x - e.x, p.z - e.z)
+    const [dx, dz] = [Math.sin(a), Math.cos(a)]
+    const far = 16 * S.nav.ray(e.x, e.z, e.x + dx * 16, e.z + dz * 16)
+    S.all('laser', { e: e.id, x: e.x, z: e.z, a, l: far, t: 0.9 })
+    S.later(0.9 + p.rtt, () => {
+      if (e.st === 'ko') return
+      for (const q of S.players.values()) {
+        const u = (q.x - e.x) * dx + (q.z - e.z) * dz
+        if (u > 0 && u < far + 0.5 && Math.abs((q.x - e.x) * dz - (q.z - e.z) * dx) < 0.7) S.judge(q, e, 24, { x: e.x, z: e.z, heavy: true, k: 'shock', push: 4 })
+      }
+    })
+  } },
+  stones: { wind: 0.85, rest: 1.3, range: 14, min: 2, fire: volley('hotstone', 3, 0.42, { dmg: 14, v: 11, back: 52 }) },
+  steam: { wind: 1.0, rest: 1.3, range: 5, fire: (S, e) => { S.zone('smoke', e.x, e.z, 3, 6, null); for (const p of S.players.values()) if (near(p, e) < 3.3) S.judge(p, e, 16, { x: e.x, z: e.z, k: 'fire', push: 4 }) } },
+  suitcases: { wind: 0.85, rest: 1.4, range: 14, min: 2.5, fire: volley('suitcase', 3, 0.46, { dmg: 16, v: 10, back: 56 }) },
+  bellring: { wind: 1.0, rest: 1.1, range: 9, blind: true, fire: ring(7, 15, 'sound') },
+  rotorwind: { wind: 1.0, rest: 1.0, range: 14, blind: true, fire: (S, e) => { S.all('gust', { x: e.x, z: e.z }); for (const p of S.players.values()) if (near(p, e) < 9) S.judge(p, e, 9, { x: e.x, z: e.z, push: 13, k: 'wind' }) } },
+  golds: { wind: 0.9, rest: 1.3, range: 14, min: 2.2, fire: volley('goldbar', 3, 0.4, { dmg: 16, v: 11.5, back: 60 }) },
+  moneyrain: { wind: 1.1, rest: 1.2, range: 18, blind: true, phase: 1, fire: drops(6, 13, 'money') },
 }
-
-const B = (id, at, name, role, room, x, z, hp, segs, moves, x2 = {}) => ({ id, at, name, role, room, x, z, hp, segs, moves, speed: 2.9, ...x2 })
-export const BOSSES = [
-  B('biker', 93, 'The Biker', 'biker', 'dining', 2.2, 11.6, 950, 4, ['swipe', 'slam', 'charge', 'charge'], { scale: 1.2 }),
-  B('waiter', 84, 'The Head Waiter', 'waiter', 'dining', -8.4, 7.0, 1150, 4, ['trays', 'trayspin', 'trays'], { keep: 5.5, hold: 'tray' }),
-  B('chef', 75, 'The Head Chef', 'headchef', 'kitchen', -5, -15.8, 1300, 4, ['flambe', 'panclap', 'swipe'], { guard: true, hold: 'pan', scale: 1.2 }),
-  B('butcher', 65, 'The Butcher', 'butcher', 'freezer', 9, -12.9, 1400, 4, ['hamspin', 'slide', 'icicles'], { hold: 'ham', scale: 1.25 }),
-  B('plumber', 55, 'The Plumber', 'plumber', 'toilets', -21, 11, 1450, 4, ['burst', 'plunge', 'swipe', 'burst'], { hold: 'plunger', scale: 1.15 }),
-  B('driver', 45, 'The Delivery Driver', 'driver', 'store', -20.6, -12.6, 1500, 4, ['ram', 'parcels', 'swipe'], { hold: 'handtruck', scale: 1.18 }),
-  B('clown', 35, 'The Party Clown', 'clown', 'party', 15, 9.6, 1500, 4, ['decoys', 'bombs', 'cakes', 'swipe'], { keep: 3.6, scale: 1.12 }),
-  B('rockstar', 25, 'The Rock Star', 'rockstar', 'stage', 23, 7, 1500, 4, ['soundwave', 'guitarslam', 'hop', 'soundwave'], { hold: 'guitar', scale: 1.15 }),
-  B('security', 12, 'The Head of Security', 'security', 'dining', -3, 12.6, 1700, 4, ['grab', 'guards', 'charge', 'swipe'], { scale: 1.28 }),
-  B('manager', 1, 'The Manager', 'manager', 'office', 20.4, -10.4, 2300, 4, ['golf', 'swipe', 'guards', 'deskflip', 'tantrum', 'overtime'], { hold: 'golfclub', scale: 1.15, pause: 0.7 }),
-]
-void OBJ
