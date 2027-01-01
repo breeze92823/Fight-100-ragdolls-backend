@@ -9,7 +9,7 @@ describe("shared rules and input cleaning", () => {
   it("the shared rules are an unedited copy of the client's (npm run sync:shared there)", () => {
     const dir = new URL("../src/shared/", import.meta.url);
     const h = createHash("sha256");
-    for (const f of readdirSync(dir).filter((f) => f.endsWith(".js")).sort()) h.update(f + "\n" + readFileSync(new URL(f, dir), "utf8").replace(/\r\n/g, "\n"));
+    for (const f of (readdirSync(dir, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".js")).sort()) h.update(f + "\n" + readFileSync(new URL(f, dir), "utf8").replace(/\r\n/g, "\n"));
     assert.equal(h.digest("hex"), readFileSync(new URL("HASH", dir), "utf8").trim());
   });
   it("looks keep plain ids and drop URLs, scripts and huge values", () => {

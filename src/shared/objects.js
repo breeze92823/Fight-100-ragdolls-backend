@@ -183,10 +183,114 @@ O('freezeray', 'Freeze Ray', 'medium', [0.16, 0.34, 0.7], 3, 24, 24, 'metal', { 
 O('spikedclub', 'Spiked Club', 'heavy', [0.32, 0.95, 0.32], 7, 54, 20, 'wood', { ...W, swing: 'slash' })
 O('flamethrower', 'Flamethrower', 'medium', [0.2, 0.36, 0.8], 5, 9, 90, 'metal', { ...W, grip: 'gun', fx: 'flames' })
 
+// --- The School (new kinds always go here, at the end: saves and messages know the older ones by number) -----
+const C = { set: 'class', map: 'school' }
+const Q = { set: 'sports', map: 'school' }
+const E = { set: 'canteen', map: 'school' }
+const L = { set: 'lab', map: 'school' }
+O('bookcase', 'Bookcase', 'huge', [0.5, 2.2, 2.2], 55, 88, 5, 'wood', { ...C, fixed: 30, fx: 'tall', spill: [['book', 6]], to: [['plank', 2]] })
+O('dodgeball', 'Dodgeball', 'light', [0.26, 0.26, 0.26], 0.6, 24, 20, 'rubber', { ...Q, grip: 'palm', fx: 'ball', trick: 'DODGE THIS!' })
+O('traystack', 'Stack of Trays', 'medium', [0.5, 0.3, 0.36], 4, 34, 3, 'plastic', { ...E, hands: 2, grip: 'two', swing: 'push', to: [['tray', 4]] })
+O('schooldesk', 'School Desk', 'huge', [1.3, 0.76, 0.7], 22, 74, 4, 'wood', { ...C, to: [['deskleg', 2], ['desklid', 1]] })
+O('locker', 'Locker Block', 'huge', [2.4, 2.0, 0.55], 65, 90, 5, 'metal', { ...C, fixed: 34, fx: 'tall', wall: true, spill: [['lockerdoor', 1], ['book', 3]] })
+O('whiteboard', 'Whiteboard', 'huge', [3.4, 1.5, 0.08], 18, 70, 2, 'wood', { ...C, fixed: 16, fx: 'collar', to: [['boardframe', 2]], trick: 'CLEAN SLATE!' })
+O('ruler', 'Rubber Ruler', 'light', [0.06, 0.6, 0.02], 0.2, 22, 7, 'rubber', { ...C, fx: 'twang' })
+O('pencil', 'Giant Pencil', 'medium', [0.1, 1.15, 0.1], 1, 31, 4, 'wood', { ...C, swing: 'stab', to: [['shortpencil', 2]], trick: 'SHARP!' })
+O('duster', 'Chalk Duster', 'light', [0.18, 0.08, 0.09], 0.2, 19, 3, 'cloth', { ...C, grip: 'palm', swing: 'push', fx: 'chalk' })
+O('schoolbag', 'School Bag', 'medium', [0.4, 0.48, 0.24], 4, 33, 6, 'cloth', { ...C, swing: 'flail', fx: 'bag' })
+O('projector', 'Projector', 'heavy', [0.62, 0.3, 0.5], 8, 50, 3, 'metal', { ...C, fixed: 16, hang: true, fx: 'zap', swing: 'over' })
+O('schoolbell', 'School Bell', 'heavy', [0.5, 0.5, 0.5], 10, 52, 8, 'metal', { ...C, fixed: 20, hang: true, fx: 'bell', swing: 'over', trick: 'CLASS DISMISSED!' })
+O('carddrawers', 'Card Drawers', 'heavy', [0.9, 1.1, 0.5], 14, 52, 4, 'wood', { ...C, fx: 'cards', swing: 'over' })
+O('booktrolley', 'Book Trolley', 'huge', [1.1, 0.9, 0.55], 24, 74, 6, 'metal', { ...C, fx: 'rolling', to: [['book', 4]] })
+O('trophycase', 'Trophy Case', 'huge', [1.7, 2.0, 0.5], 40, 84, 1, 'glass', { ...C, fixed: 14, shatter: true, to: [['trophy', 4]] })
+O('grandpiano', 'Grand Piano', 'huge', [1.5, 1.05, 1.7], 80, 96, 6, 'wood', { ...C, fixed: 30, fx: 'tall', spill: [['pianokey', 4], ['pianolid', 1]], trick: 'GRAND FINALE!' })
+O('flaskgreen', 'Green Flask', 'light', [0.14, 0.26, 0.14], 0.4, 20, 1, 'glass', { ...L, grip: 'bottle', fx: 'slime', flask: 'green', tint: '#6be03a' })
+O('flaskorange', 'Orange Flask', 'light', [0.14, 0.26, 0.14], 0.4, 22, 1, 'glass', { ...L, grip: 'bottle', fx: 'flame', flask: 'orange', tint: '#ff8a1f' })
+O('flaskpurple', 'Purple Flask', 'light', [0.14, 0.26, 0.14], 0.4, 20, 1, 'glass', { ...L, grip: 'bottle', fx: 'bubbles', flask: 'purple', tint: '#c07bff' })
+O('microscope', 'Microscope', 'heavy', [0.26, 0.42, 0.34], 6, 54, 5, 'metal', { ...L, swing: 'over' })
+O('bunsen', 'Bunsen Burner', 'light', [0.12, 0.3, 0.12], 0.7, 23, 6, 'metal', { ...L, fx: 'burn' })
+O('skeleton', 'Skeleton Model', 'heavy', [0.55, 1.75, 0.45], 7, 44, 3, 'plastic', { ...L, to: [['skull', 1], ['bone', 2]], swing: 'slash', trick: 'BONE TO PICK!' })
+O('fumecupboard', 'Fume Cupboard', 'huge', [1.7, 2.1, 0.85], 60, 90, 1, 'glass', { ...L, fixed: 16, shatter: true, fx: 'gasleak' })
+O('basketball', 'Basketball', 'medium', [0.28, 0.28, 0.28], 0.8, 30, 20, 'rubber', { ...Q, grip: 'palm', fx: 'bigball' })
+O('bowlingball', 'Bowling Ball', 'heavy', [0.26, 0.26, 0.26], 7, 56, 20, 'rubber', { ...Q, grip: 'palm', fx: 'bowl', swing: 'over', trick: 'STRIKE!' })
+O('dumbbell', 'Dumbbell', 'heavy', [0.18, 0.5, 0.18], 12, 60, 20, 'metal', { ...Q, swing: 'over' })
+O('hockeystick', 'Hockey Stick', 'medium', [0.2, 1.05, 0.06], 0.9, 35, 8, 'wood', { ...Q, hands: 2, swing: 'golf', to: [['hockeyhalf', 2]] })
+O('gymmat', 'Gym Mat', 'heavy', [1.2, 0.26, 1.9], 9, 36, 20, 'cloth', { ...Q, swing: 'push', grip: 'two' })
+O('vaultingbox', 'Vaulting Box', 'huge', [1.5, 1.05, 0.7], 34, 82, 4, 'wood', { ...Q, to: [['plank', 3]] })
+O('hoop', 'Basketball Hoop', 'huge', [1.6, 1.2, 0.8], 20, 72, 4, 'metal', { ...Q, fixed: 30, hang: true, trick: 'NOTHING BUT NECK!' })
+O('climbrope', 'Climbing Rope', 'medium', [0.08, 1.7, 0.08], 2, 31, 8, 'cloth', { ...Q, fixed: 12, hang: true, swing: 'flail', fx: 'wrap' })
+O('jelly', 'Bowl of Jelly', 'light', [0.26, 0.2, 0.26], 0.6, 18, 1, 'food', { ...E, grip: 'palm', swing: 'push', fx: 'jelly', tint: '#ff4d7a', cook: true })
+O('gravypot', 'Gravy Pot', 'heavy', [0.4, 0.36, 0.4], 9, 50, 3, 'metal', { ...E, swing: 'over', fx: 'gravy', cook: true })
+O('milkcrate', 'Milk Crate', 'heavy', [0.5, 0.33, 0.4], 9, 46, 3, 'plastic', { ...E, swing: 'push', fx: 'milk', to: [['milkcarton', 3]] })
+O('milkcarton', 'Milk Carton', 'light', [0.1, 0.24, 0.1], 0.5, 19, 1, 'paper', { ...E, grip: 'bottle', fx: 'milk', cook: true })
+O('cleaningtrolley', 'Cleaning Trolley', 'huge', [0.6, 1.05, 1.1], 24, 74, 6, 'plastic', { ...E, fx: 'soaptrail', to: [['mop', 1], ['bucket', 1]] })
+O('polisher', 'Floor Polisher', 'heavy', [0.5, 1.15, 0.55], 12, 50, 6, 'metal', { ...E, fx: 'polish' })
+O('deskleg', 'Desk Leg', 'light', [0.05, 0.7, 0.05], 0.8, 26, 6, 'metal', { ...Z })
+O('desklid', 'Desk Lid', 'medium', [0.7, 0.9, 0.04], 3, 32, 6, 'wood', { ...Z, hands: 2, grip: 'two', swing: 'push' })
+O('lockerdoor', 'Locker Door', 'heavy', [0.5, 1.6, 0.05], 8, 52, 8, 'metal', { ...Z, grip: 'two', swing: 'push' })
+O('boardframe', 'Board Frame', 'medium', [0.08, 1.3, 0.04], 1.2, 30, 5, 'metal', { ...Z })
+O('shortpencil', 'Short Pencil', 'light', [0.09, 0.55, 0.09], 0.4, 22, 3, 'wood', { ...Z, swing: 'stab' })
+O('skull', 'Plastic Skull', 'light', [0.22, 0.26, 0.26], 0.6, 25, 6, 'plastic', { ...Z, grip: 'palm', fx: 'bounce', trick: 'HEADS UP!' })
+O('bone', 'Plastic Bone', 'light', [0.1, 0.5, 0.06], 0.5, 24, 6, 'plastic', { ...Z, trick: 'BONE TO PICK!' })
+O('hockeyhalf', 'Half a Stick', 'light', [0.06, 0.5, 0.05], 0.4, 24, 4, 'wood', { ...Z, swing: 'stab' })
+O('pianolid', 'Piano Lid', 'huge', [1.3, 0.06, 1.1], 14, 74, 5, 'wood', { ...Z, swing: 'push' })
+
+// --- Infinity Tower ------------------------------------------------------------------------------------
+const A = { set: 'desk', map: 'tower' }
+const B = { set: 'tech', map: 'tower' }
+const G = { set: 'hotel', map: 'tower' }
+const J = { set: 'penthouse', map: 'tower' }
+O('stanchion', 'Rope Post', 'medium', [0.32, 1.0, 0.32], 4, 35, 8, 'metal', { ...J, fx: 'wrap' })
+O('gate', 'Security Gate', 'huge', [1.1, 2.1, 0.4], 30, 78, 4, 'metal', { ...J, fixed: 24, fx: 'zap', to: [['metalbar', 2]] })
+O('parcel', 'Parcel', 'medium', [0.42, 0.34, 0.36], 2.4, 29, 1, 'paper', { ...J, hands: 2, grip: 'two', fx: 'gift' })
+O('mailsack', 'Mail Sack', 'heavy', [0.6, 0.85, 0.6], 9, 46, 3, 'cloth', { ...J, fx: 'letters' })
+O('luggagetrolley', 'Luggage Trolley', 'huge', [0.7, 1.7, 1.1], 26, 76, 6, 'metal', { ...G, fx: 'rolling', to: [['metalbar', 1]] })
+O('statue', 'Statue', 'huge', [0.9, 2.3, 0.9], 90, 96, 5, 'ceramic', { ...J, fixed: 32, fx: 'tall', to: [['statuehead', 1], ['statuearm', 1]], trick: 'MODERN ART!' })
+O('chandelier', 'Chandelier', 'huge', [1.6, 1.0, 1.6], 30, 84, 3, 'glass', { ...J, fixed: 22, hang: true, fx: 'crash', to: [['crystal', 5]], trick: 'LIGHTS OUT!' })
+O('pckeys', 'Computer Keyboard', 'medium', [0.46, 0.04, 0.17], 0.8, 30, 2, 'plastic', { ...A, swing: 'over', fx: 'keys', trick: 'CTRL ALT DEFEAT!' })
+O('laptop', 'Laptop', 'medium', [0.36, 0.26, 0.26], 1.6, 31, 3, 'plastic', { ...A, grip: 'palm', swing: 'push', fx: 'snap' })
+O('stapler', 'Stapler', 'light', [0.07, 0.07, 0.2], 0.4, 23, 12, 'metal', { ...A, grip: 'palm', swing: 'stab', fx: 'keys' })
+O('watercooler', 'Water Cooler', 'huge', [0.42, 1.35, 0.42], 30, 74, 3, 'plastic', { ...A, fx: 'cooler' })
+O('copier', 'Copier', 'huge', [1.4, 1.05, 0.8], 60, 88, 4, 'plastic', { ...A, fx: 'toner' })
+O('cubewall', 'Cubicle Wall', 'huge', [3.4, 1.5, 0.08], 24, 76, 3, 'cloth', { ...A, fixed: 18, fx: 'tall', to: [['panelpiece', 2]] })
+O('coffeemachine', 'Coffee Machine', 'heavy', [0.36, 0.5, 0.42], 9, 52, 3, 'metal', { ...A, swing: 'over', fx: 'coffee', cook: true })
+O('serverrack', 'Server Rack', 'huge', [0.8, 2.1, 1.0], 70, 92, 5, 'metal', { ...B, fixed: 30, fx: 'rack', spill: [['serverunit', 3]], trick: 'SYSTEM DOWN!' })
+O('serverunit', 'Server Unit', 'heavy', [0.5, 0.16, 0.62], 10, 54, 3, 'metal', { ...B, grip: 'two', swing: 'push', fx: 'zap' })
+O('battery', 'Battery', 'heavy', [0.36, 0.3, 0.22], 9, 50, 2, 'plastic', { ...B, grip: 'two', swing: 'over', fx: 'battery' })
+O('robot', 'Cleaning Robot', 'heavy', [0.5, 0.2, 0.5], 6, 46, 6, 'plastic', { ...B, grip: 'disc', fx: 'polish', to: [['wheel', 1]], trick: 'BEEP BEEP!' })
+O('drone', 'Small Drone', 'medium', [0.5, 0.16, 0.5], 1.4, 31, 3, 'plastic', { ...B, grip: 'disc', fx: 'bounce', to: [['rotor', 4]] })
+O('coolant', 'Coolant Canister', 'heavy', [0.24, 0.62, 0.24], 9, 48, 1, 'metal', { ...B, swing: 'over', fx: 'coolant', trick: 'CHILL!' })
+O('floppy', 'Giant Floppy Disk', 'light', [0.36, 0.36, 0.03], 0.3, 22, 6, 'plastic', { ...B, grip: 'disc', fx: 'curve', trick: 'SAVED!' })
+O('pillow', 'Pillow', 'light', [0.55, 0.16, 0.38], 0.6, 18, 3, 'cloth', { ...G, hands: 2, grip: 'two', swing: 'slash', fx: 'feathers' })
+O('mattress', 'Mattress', 'huge', [1.9, 0.26, 2.0], 16, 60, 20, 'cloth', { ...G })
+O('suitcase', 'Suitcase', 'heavy', [0.5, 0.62, 0.24], 9, 50, 4, 'plastic', { ...G, grip: 'handle', hands: 1, swing: 'flail', fx: 'clothes' })
+O('champagne', 'Champagne Bottle', 'light', [0.11, 0.36, 0.11], 1.2, 27, 1, 'glass', { ...G, grip: 'bottle', fx: 'fizz', to: [['brokenbottle', 1]], trick: 'POP!' })
+O('dome', 'Room Service Dome', 'medium', [0.42, 0.28, 0.42], 1.4, 31, 6, 'metal', { ...G, grip: 'disc', fx: 'hat' })
+O('hotstone', 'Hot Stone', 'medium', [0.22, 0.14, 0.18], 2.4, 36, 20, 'ceramic', { ...G, grip: 'palm', swing: 'over', fx: 'burn' })
+O('bathbomb', 'Bath Bomb', 'light', [0.16, 0.16, 0.16], 0.3, 19, 1, 'food', { ...G, grip: 'palm', fx: 'bathbomb' })
+O('flamingo', 'Inflatable Flamingo', 'heavy', [1.0, 1.15, 1.1], 2, 38, 2, 'balloon', { ...G, fx: 'bounce', trick: 'FLAMIN-GO!' })
+O('goldbar', 'Gold Bar', 'heavy', [0.3, 0.12, 0.16], 12, 64, 20, 'metal', { ...J, grip: 'palm', swing: 'over', fx: 'gold', trick: 'GOLDEN HANDSHAKE!' })
+O('giantsafe', 'Giant Safe', 'huge', [1.4, 1.9, 1.2], 160, 100, 6, 'metal', { ...J, fixed: 40, fx: 'safe', trick: 'SAFE!' })
+O('satdish', 'Satellite Dish', 'huge', [1.5, 1.7, 1.2], 30, 82, 4, 'metal', { ...J, fixed: 24, fx: 'curve', trick: 'GOOD RECEPTION!' })
+O('patioheater', 'Patio Heater', 'huge', [0.7, 2.2, 0.7], 24, 76, 3, 'metal', { ...J, fx: 'heater' })
+O('lounger', 'Sun Lounger', 'huge', [0.7, 0.7, 1.8], 14, 68, 4, 'wood', { ...J, to: [['plank', 2]] })
+O('metalbar', 'Metal Bar', 'medium', [0.06, 1.1, 0.06], 2, 34, 8, 'metal', { ...Z })
+O('statuehead', 'Statue Head', 'heavy', [0.36, 0.42, 0.36], 9, 54, 3, 'ceramic', { ...Z, grip: 'palm', swing: 'over', trick: 'HEADS UP!' })
+O('statuearm', 'Statue Arm', 'medium', [0.16, 0.8, 0.16], 4, 36, 3, 'ceramic', { ...Z, trick: 'UNARMED!' })
+O('crystal', 'Crystal', 'light', [0.08, 0.24, 0.08], 0.2, 22, 1, 'glass', { ...Z, swing: 'stab' })
+O('waterbottle', 'Water Bottle', 'heavy', [0.3, 0.52, 0.3], 8, 46, 2, 'plastic', { ...Z, fx: 'roll' })
+O('panelpiece', 'Wall Panel', 'medium', [0.7, 1.1, 0.06], 3, 31, 3, 'cloth', { ...Z, hands: 2, grip: 'two', swing: 'push' })
+O('wheel', 'Little Wheel', 'light', [0.14, 0.14, 0.05], 0.2, 21, 6, 'rubber', { ...Z, grip: 'disc', fx: 'bounce' })
+O('rotor', 'Rotor Blade', 'light', [0.05, 0.32, 0.02], 0.1, 21, 3, 'plastic', { ...Z, fx: 'curve' })
+
 export const PLACEABLE = OBJ_IDS.filter((id) => !OBJ[id].piece && !OBJ[id].owned)
 export const SETS = {
   dining: 'Dining Hall', party: 'Birthday Party', stage: 'The Stage', kitchen: 'Kitchen', freezer: 'Freezer', store: 'Storeroom', toilets: 'Toilets', office: "Manager's Office",
+  class: 'Classroom', sports: 'Sports', canteen: 'Canteen', lab: 'Science Lab',
+  desk: 'Office', tech: 'Data Centre', hotel: 'Hotel and Spa', penthouse: 'Lobby and Penthouse',
 }
+// Sets of a map that is not open yet are not shown in the book.
+export const SET_MAP = { class: 'school', sports: 'school', canteen: 'school', lab: 'school', desk: 'tower', tech: 'tower', hotel: 'tower', penthouse: 'tower' }
 export const setItems = (set) => PLACEABLE.filter((id) => OBJ[id].set === set)
 
 // What each `fx` does to the ragdoll it hits. `st` is a status with a time in seconds, `zone` leaves
@@ -228,6 +332,41 @@ export const EFFECTS = {
   burst: { zone: ['water', 2.8, 26] },
   fan: { fall: 40, curve: true },
   topple: { aoe: [2.6, 46, 6], onLoose: true },
+  tall: { aoe: [2.4, 42, 6], onLoose: true }, // falls onto the next one
+  ball: { bounce: 4, ball: true }, // from one ragdoll to the next
+  bigball: { bounce: 3, ball: true },
+  bowl: { through: 8 },
+  rolling: { through: 6 },
+  polish: { through: 5, st: ['dizzy', 1.6] },
+  soaptrail: { through: 6, zone: ['slip', 1.4, 14] },
+  chalk: { st: ['blind', 3.4], zone: ['smoke', 1.1, 3] },
+  bell: { st: ['dizzy', 2.6], daze: 3.2, fall: 26 }, // daze: everybody that near is dizzy too
+  cards: { zone: ['slip', 1.6, 12], onBreak: true },
+  bag: { surprise: 'bag', onBreak: true },
+  slime: { zone: ['slip', 1.7, 18] },
+  flame: { zone: ['fire', 1.25, 6], st: ['burn', 2.5] },
+  bubbles: { st: ['dizzy', 3.2], daze: 2.3 },
+  gasleak: { zone: ['gas', 2.8, 14], onBreak: true },
+  jelly: { st: ['blind', 4.5] },
+  gravy: { st: ['scald', 3], zone: ['slip', 1.6, 16] },
+  milk: { zone: ['slip', 1.1, 12] },
+  letters: { st: ['blind', 3] },
+  crash: { fall: 46, wide: 3 },
+  snap: { st: ['dizzy', 1.6] },
+  cooler: { zone: ['water', 2.4, 22], onBreak: true, drop: [['waterbottle', 1]] },
+  toner: { zone: ['smoke', 2.4, 8], onBreak: true, st: ['blind', 2.5] },
+  coffee: { st: ['scald', 2.6] },
+  rack: { aoe: [2.4, 44, 6], onLoose: true, shock: true },
+  battery: { aoe: [3, 46, 10], onBreak: true, st: ['shock', 1.2], shock: true },
+  coolant: { chill: 2.1, onBreak: true },
+  curve: { curve: true },
+  feathers: { st: ['blind', 2.8] },
+  clothes: { st: ['blind', 3.6], drop: [['pillow', 1]], onBreak: true },
+  fizz: { zone: ['foam', 1.5, 9], st: ['blind', 1.6] },
+  bathbomb: { zone: ['slip', 1.5, 13], st: ['dizzy', 2.2] },
+  gold: { first: 40 },
+  safe: { aoe: [2.2, 70, 8], onLoose: true, loot: 150 },
+  heater: { zone: ['fire', 1.6, 7], onBreak: true, st: ['burn', 2] },
   quake: { aoe: [2.6, 20, 7] },
   roll: { through: 4 },
   pop: { st: ['dizzy', 0.8] },

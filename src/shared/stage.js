@@ -6,14 +6,15 @@
 import { CASH, CLASS, COMBO, ENEMY, GIFT_AFTER, GRAB_REACH, HARD_MUL, KNUCKLES_KOS, lv, MOVES, OWNED, PLAYER, POWERS, PRICES, ROOM, teamCash, TICK } from './balance.js'
 import { ALL_TEETH, applyHit, freshHp, GONE, INJ, PARTS, resolveHit, segHp } from './combat.js'
 import { cashBonus, maxHp, powerBonus, XP } from './classes.js'
-import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, newRun, NORMALS, progress, reward, runKey, unlocked } from './economy.js'
+import { bookKo, BOSS_COUNT, challenge, DAY, gainXp, left, lookOf, moreOf, newRun, newTime, NORMALS, passGoals, progress, reward, runKey, unlocked } from './economy.js'
 import { EFFECTS, OBJ, OBJ_IDS } from './objects.js'
 import { Nav } from './nav.js'
 import { hash01 } from './rng.js'
 import { lineCount, SPEECH } from './speech.js'
-import { BOSSES } from './bosses.js'
 import { Brain } from './ai.js'
 import { Traps } from './traps.js'
+import { LIFT_RULES } from './lift.js'
+import { crossing, Panes } from './panes.js'
 import { clamp, num, Place, r2, writePlayer } from './place.js'
 
 export const STATES = ['calm', 'walk', 'shock', 'flee', 'chase', 'circle', 'seek', 'wind', 'dash', 'rest', 'stagger', 'down', 'getup', 'dazed', 'held', 'stun', 'ko', 'enter', 'dummy', 'trap', 'bang', 'errand', 'dodge']
@@ -22,38 +23,53 @@ const PI2 = Math.PI * 2
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 
 export class Stage extends Place {
-  constructor(layout, io, opts = {}) {
-    super(layout, io, opts)
+  // map = one of maps/, with one or more floors
+  constructor(map, io, opts = {}) {
+    super(map.floors[opts.floor ?? 0], io, opts)
+    this.M = map
+    this.sets = new Set(map.floors.flatMap((f) => f.places.map((q) => OBJ[q.t].set)))
+    this.nextE = 1
+    this.nextZ = 1
+    this.map = map.id
+    this.lv = 0 // level of difficulty
+    this.team = { normals: NORMALS, boss: 0, time: 0, crowd: 0, done: 0 } // the 100 everybody here shares; crowd = seconds x players
+    this.past = new Map() // id and account -> run of somebody who left: goes on if they come back
+    this.reward = opts.reward ?? (() => 1) // event multiplier
+    this.launch = opts.launch ?? (() => 1) // event knob: how far a hit sends them
+    this.free = !!opts.free // practice room: no count, everybody returns
+    this.most = opts.maxAlive
+    this.dir = { x: 0, z: 0 }
+    this.load(opts.floor ?? 0)
+  }
+  // Everything that belongs to one floor: its walls, objects, doors, ragdolls. A lift ride calls it again;
+  // the count, the team and their Cash stay.
+  load(floor) {
+    const layout = this.M.floors[floor]
+    this.floor = floor
+    this.L = layout
     this.nav = new Nav(layout)
     this.enemies = new Map()
     this.objs = new Map()
     this.zones = []
     this.shots = [] // things thrown by enemies, judged when they arrive
     this.late = [] // [time, fn]: things that happen in a moment
-    this.nextE = 1
     this.nextO = 1000
-    this.nextZ = 1
-    this.maxAlive = opts.maxAlive ?? layout.alive ?? ROOM.maxAlive
+    this.maxAlive = this.most ?? layout.alive ?? ROOM.maxAlive
     this.stations = layout.stations.map((s) => ({ ...s, by: 0 }))
     this.food = layout.food.map((f, i) => ({ ...f, i, back: 0 }))
     this.bosses = [] // boss enemies in the room
     this.queue = [] // boss numbers waiting for a free place
     this.spawnT = 0
-    this.map = 'restaurant'
-    this.lv = 0 // level of difficulty
-    this.team = { normals: NORMALS, boss: 0, time: 0, crowd: 0, done: 0 } // the 100 everybody here shares; crowd = seconds x players
-    this.past = new Map() // id and account -> run of somebody who left: goes on if they come back
+    this.rl = null
     this.event = null
     this.eventT = 150
-    this.reward = opts.reward ?? (() => 1) // event multiplier
-    this.launch = opts.launch ?? (() => 1) // event knob: how far a hit sends them
-    this.free = !!opts.free // practice room: no count, everybody returns
     this.brain = new Brain(this)
-    this.dir = { x: 0, z: 0 }
     this.traps = new Traps(this)
+    this.panes = new Panes(this)
+    this.lift = { open: false, t: 0, go: 0 } // see lift.js
     for (const p of layout.places) this.placeObj(p)
     this.fill(true)
-    if (layout.id === 'restaurant') this.spawnManager()
+    this.brain.host()
   }
 
   later(s, fn) {
@@ -82,9 +98,18 @@ export class Stage extends Place {
     return run
   }
 
+  // Which goals this map can do: its own object sets, a lock-in room, doors and machines.
+  can = (ev) => {
+    const [k, x] = ev.split(':')
+    if (k === 'koSet') return this.sets.has(x)
+    if (ev === 'freeze3') return this.M.floors.some((f) => f.lock?.kind === 'cold')
+    return ev !== 'trap:machine' || this.M.floors.some((f) => f.machines.length)
+  }
+
   // --- Players ---------------------------------------------------------------------------------------------
   join(id, { uid = '', name = 'Player', look = null, profile, friends = [], keep = null, w = 0, fresh = true }) {
-    const s = this.L.spawn
+    // Whoever comes to a fight that is going on starts at the lift.
+    const s = (this.team.normals < NORMALS && this.L.late) || this.L.spawn
     const k = this.players.size
     const secs = (ms) => Math.max(0, (ms - this.now()) / 1000)
     const p = {
@@ -121,11 +146,12 @@ export class Stage extends Place {
       players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pInfo(q)),
       enemies: [...this.enemies.values()].filter((e) => e.st !== 'ko').map((e) => this.eInfo(e)),
       objs: [...this.objs.values()].filter((o) => o.st !== 'gone').map((o) => this.oInfo(o)),
-      food: this.food.map((f) => (f.back > this.t ? 0 : 1)), zones: this.zones.map((z) => this.zInfo(z)), event: this.event?.id ?? '', traps: this.traps.on ? this.traps.info() : null,
+      food: this.food.map((f) => (f.back > this.t ? 0 : 1)), zones: this.zones.map((z) => this.zInfo(z)), event: this.event?.id ?? '', traps: this.traps.on ? this.traps.info() : null, panes: this.panes.on ? this.panes.info() : undefined, lift: this.M.floors.length > 1 ? this.liftInfo() : undefined,
     })
     this.sendProfile(p)
   }
   sendProfile(p) {
+    passGoals(p.prof, this.can)
     p.profT = 0
     this.to(p, 'profile', { ...p.prof, now: this.now(), own1: { dur: p.ownDur, back: Math.max(0, p.ownBack - this.t) }, cd: { nuke: Math.max(0, p.cd.nuke - this.t), blackhole: Math.max(0, p.cd.blackhole - this.t) } })
   }
@@ -299,6 +325,12 @@ export class Stage extends Place {
     if (hit.o && hit.k !== 'x') this.special(p, e, hit)
     if (e.gold > this.t && hit.k !== 'x') this.all('crunch', { e: e.id })
     if (e.solid > this.t) this.traps.shatter(p, e, hit)
+    if (this.panes.on && !r.ko && !hit.chain && !e.immune && !e.decoy && !(e.edgeT > this.t)) {
+      // Knocked towards an open window, or off its frame
+      const far = clamp(r.force * 0.42, 0.5, 5.5) + 0.9
+      const open = (r.down || e.gripT > this.t) && crossing(this.panes.list, e.x, e.z, e.x + hit.dx * far, e.z + hit.dz * far)
+      if (open && open.P.s === 2 && open.P.d.out && this.panes.flies(p, e, e.x, e.z, hit.dx, hit.dz, far, open.t)) return r
+    }
     if (r.ko) this.knockout(e, p, hit)
     else if (r.down) this.knockdown(e, land)
     else this.brain.onHit(e, p, r, was, hit)
@@ -358,6 +390,7 @@ export class Stage extends Place {
     if (e.boss) time *= kind === 'frozen' ? 0.3 : 0.45
     const until = this.t + time
     if (kind === 'frozen') e.frozen = until
+    if (kind === 'frozen' && e.pink > this.t) (e.pink = 0), this.traps.combo(p, 'spaday', e.x, e.z)
     if (kind === 'burn') (e.burn = until), (e.burnBy = p?.id ?? '')
     if (kind === 'blind' || kind === 'dizzy' || kind === 'shock' || kind === 'scald') e[kind] = until
     const fx = o ? EFFECTS[OBJ[o].fx] : null
@@ -375,11 +408,19 @@ export class Stage extends Place {
   // Knives, bottles, bags and boxes with something inside.
   special(p, e, hit) {
     const fx = EFFECTS[OBJ[hit.o].fx]
+    if (e.wear === 'dome' && hit.o !== 'dome' && ['heavy', 'huge'].includes(OBJ[hit.o].cls)) this.traps.combo(p, 'roomservice', e.x, e.z)
+    if (fx?.first && p && !p.lucky) (p.lucky = true), this.cash(p, fx.first, 'KA-CHING!')
     if (!fx) return
     if (fx.zone && !fx.onBreak) this.zone(fx.zone[0], e.x, e.z, fx.zone[1], fx.zone[2], p, OBJ[hit.o].fx === 'oil' ? { oil: 1 } : OBJ[hit.o].fx === 'flour' ? { flour: 1 } : {})
     if (fx.shock) this.shockWater(e.x, e.z, p)
     if (fx.aoe && !fx.onBreak && !fx.onLoose && (!fx.onThrow || hit.k === 't') && (hit.o !== 'hammer' || hit.hard)) this.blast(p, e.x, e.z, ...fx.aoe, e, hit.o)
-    if (fx.surprise) this.surprise(p, e.x, e.z)
+    if (fx.surprise && !fx.onBreak) this.surprise(p, e.x, e.z)
+    if (fx.daze) this.daze(p, e.x, e.z, fx.daze, e)
+    if (hit.o === 'jelly' && e.gold > this.t) this.traps.combo(p, 'schooldinner', e.x, e.z)
+  }
+  // A bell, a cloud of bubbles: everybody near sees stars.
+  daze(p, x, z, r, except) {
+    for (const q of this.enemies.values()) if (q !== except && q.st !== 'ko' && q.st !== 'trap' && !q.immune && !q.decoy && Math.hypot(q.x - x, q.z - z) < r) this.status(q, 'dizzy', 2.4, p, '')
   }
   surprise(p, x, z) {
     const k = this.r()
@@ -460,12 +501,12 @@ export class Stage extends Place {
     // One knockout lowers the count of the whole fight by one, however many had a share in it.
     const T = this.team
     let counts = !this.free && !T.done && credits.length > 0
-    if (counts && e.boss) counts = BOSSES[T.boss]?.id === e.boss && this.left() <= BOSSES[T.boss].at
-    else if (counts) counts = T.normals > 0
+    if (counts && e.boss) counts = this.M.bosses[T.boss]?.id === e.boss && this.left() <= this.M.bosses[T.boss].at
+    else if (counts) counts = T.normals > this.floorEnd()
     if (counts) this.setCount(T.normals - (e.boss ? 0 : 1), T.boss + (e.boss ? 1 : 0))
     for (const q of credits) this.credit(q, e, hit, q.id === e.last, counts)
     if (counts) for (const q of this.players.values()) if (!credits.includes(q)) this.to(q, 'count', { left: this.left(), cash: 0, boss: e.boss || '', total: q.prof.cash })
-    if (e.boss) this.brain.bossDone(e)
+    if (e.boss) this.brain.bossDone(e), this.liftCheck()
     if (counts && this.left() <= 0) this.clear()
     else if (counts) this.bossCheck()
     if (credits.length && this.r() < 0.35) this.say(e, 'losing', 1)
@@ -483,7 +524,7 @@ export class Stage extends Place {
     p.power = Math.min(PLAYER.power.need, p.power + PLAYER.power.perKo * powerBonus(p.prof))
     const more = mine ? this.traps.variety(p, hit) : 0
     let cash = more + (e.boss ? CASH.boss + 12 * Math.max(0, e.bossN) : counts ? CASH.ko : 6)
-    if (e.boss) P.stats.bosses++, this.goal(p, 'boss')
+    if (e.boss) P.stats.bosses++, this.map !== 'restaurant' && moreOf(P).bosses++, this.goal(p, 'boss')
     this.goal(p, 'ko')
     const o = mine && hit.k !== 'x' ? hit.o : ''
     if (mine && hit.k !== 'x') this.traps.mem['w:' + (o || 'fists')] = Math.min(1, (this.traps.mem['w:' + (o || 'fists')] ?? 0) + 0.1)
@@ -555,7 +596,7 @@ export class Stage extends Place {
     if (run.night === 1) P.stats.nightClears++
     const k = runKey(run.map, run.night)
     P.cleared[k] = (P.cleared[k] ?? 0) + 1
-    if (!P.stats.fastest || run.time < P.stats.fastest) P.stats.fastest = Math.round(run.time)
+    newTime(P, run.map, run.time)
     this.xp(p, XP.clear)
     const res = this.endRun(p, { stars, bonus })
     this.io.onClear?.(p, res)
@@ -586,22 +627,24 @@ export class Stage extends Place {
       this.sendProfile(q)
       this.to(q, 'count', { left: this.left(), cash: 0, boss: '', total: q.prof.cash })
     }
+    if (this.floor) this.goFloor(0)
   }
   // --- Bosses ------------------------------------------------------------------------------------------------------------------
   bossCheck() {
     if (this.free || this.team.done) return
     const i = this.team.boss
-    const b = BOSSES[i]
+    const b = this.M.bosses[i]
     if (!b || this.left() > b.at || this.queue.includes(i) || this.bosses.some((e) => e.bossN === i && e.st !== 'ko')) return
     this.queue.push(i)
   }
   bossTick() {
     if (!this.queue.length || this.bosses.length >= 2) return
     const i = this.queue.shift()
-    if (this.players.size && this.team.boss === i && this.left() <= BOSSES[i].at) this.brain.spawnBoss(i)
+    if (this.players.size && this.team.boss === i && this.left() <= this.M.bosses[i].at) this.brain.spawnBoss(i)
   }
-  spawnManager() {
-    this.brain.manager()
+  // Is this boss on the floor we are on?
+  here(b) {
+    return (b.floor ?? 0) === (this.floor ?? 0)
   }
 
   // --- Population ------------------------------------------------------------------------------------------------------------------
@@ -613,14 +656,15 @@ export class Stage extends Place {
   wanted() {
     if (this.free) return this.maxAlive
     if (!this.players.size) return this.maxAlive
-    return this.team.done ? 0 : Math.min(this.maxAlive, this.team.normals)
+    return this.team.done ? 0 : Math.min(this.maxAlive, this.team.normals - this.floorEnd())
   }
   fill(start) {
     const n = this.maxAlive
     const free = this.stations.slice()
     // Every area gets some life first, the rest is random.
     free.sort((a, b) => (b.role !== 'guest') - (a.role !== 'guest') || this.r() - 0.5)
-    const order = [...free.filter((s) => s.role !== 'guest' && s.role !== 'party' && s.role !== 'family').slice(0, 22), ...free.filter((s) => s.role === 'guest' || s.role === 'party' || s.role === 'family').sort(() => this.r() - 0.5)]
+    const crowd = (q) => (this.L.crowd ?? ['guest']).includes(q.role)
+    const order = [...free.filter((q) => !crowd(q)).slice(0, 22), ...free.filter(crowd).sort(() => this.r() - 0.5)]
     for (let i = 0; i < n && i < order.length; i++) this.spawn(order[i], start)
   }
   level() {
@@ -830,12 +874,16 @@ export class Stage extends Place {
     if (Math.hypot(o.x - p.x, o.z - p.z) > (p.thrown.size ? 26 : 5)) return
     const max = p.hold || p.own || p.thrown.size ? 40 : 14
     o.hp -= clamp(num(m.dmg, 8), 1, max)
+    const daze = EFFECTS[OBJ[o.t].fx]?.daze
+    if (daze) this.daze(p, o.x, o.z, daze)
     if (o.hp > 0) this.all('shake', { o: o.id, k: r2(1 - o.hp / OBJ[o.t].fixed) })
     else this.comeLoose(o, p, num(m.dx), num(m.dz))
   }
-  comeLoose(o, p, dx = 0, dz = 0) {
+  comeLoose(o, p, dx = 0, dz = 0, n = 1) {
     const d = OBJ[o.t]
     const fx = EFFECTS[d.fx]
+    this.footing(o, false)
+    if (d.shatter) return this.breakObj(o, p, o.x, o.y + 0.9, o.z)
     o.st = 'loose'
     o.T = this.t
     o.back = this.t + 90
@@ -849,15 +897,36 @@ export class Stage extends Place {
       const heavy = d.cls === 'heavy'
       this.later(0.62, () => {
         const under = o.t === 'meat' && [...this.enemies.values()].find((q) => q.st !== 'ko' && Math.hypot(q.x - o.x, q.z - o.z) < 1.1)
-        const n = this.blast(p, o.x, o.z, d.fx === 'fan' ? 1.9 : heavy ? 1.1 : 0.75, fx?.fall ?? (heavy ? 30 : 16), heavy ? 7 : 6.4)
+        const n = this.blast(p, o.x, o.z, fx?.wide ?? (d.fx === 'fan' ? 1.9 : heavy ? 1.1 : 0.75), fx?.fall ?? (heavy ? 30 : 16), heavy ? 7 : 6.4)
         if (n && p) this.cash(p, CASH.trick * n, d.fx === 'fan' ? 'FAN CLUB!' : 'LOOK UP!')
         if (under && under.st !== 'ko' && o.st === 'loose') this.traps.pin(p, under, o)
       })
     }
-    if (fx?.onLoose && fx.aoe) this.topple(o, p, dx, dz)
+    if (fx?.shock && d.fx !== 'zap') this.wetRack(o, p)
+    if (fx?.loot && p) this.cash(p, fx.loot, 'JACKPOT!')
+    if (d.spill) this.spill(d.spill, o.x, y0 + d.size[1] * 0.6, o.z)
+    if (fx?.onLoose && fx.aoe) this.topple(o, p, dx, dz, n)
   }
-  // Shelves fall onto the next shelf.
-  topple(o, p, dx, dz) {
+  // A server rack falls into water: everybody in it gets the blue screen.
+  wetRack(o, p) {
+    if (!this.zones.some((z) => z.k === 'water' && Math.hypot(z.x - o.x, z.z - o.z) < z.r + 1.6)) return
+    this.shockWater(o.x, o.z, p)
+    for (const z of this.zones) if (z.k === 'water' && Math.hypot(z.x - o.x, z.z - o.z) < z.r + 1.6) this.shockWater(z.x, z.z, p)
+    this.traps.combo(p, 'bluescreen', o.x, o.z)
+  }
+  // At most six loose pieces at once, whatever falls.
+  spill(list, x, y, z) {
+    let n = 0
+    for (const [t, k] of list) for (let i = 0; i < k && n < 6; i++, n++) this.spawnObj(t, x + (this.r() - 0.5) * 1.2, y, z + (this.r() - 0.5) * 1.2)
+  }
+  // Ragdolls walk round big things while they stand, and through the place where they stood.
+  footing(o, on) {
+    const cells = o.home && this.nav.props.get(o.home.i)
+    if (cells?.length) this.nav.setCells(cells, on), this.brain.flowT.clear()
+  }
+  // Tall things fall onto the next one: shelves, bookcases, lockers, server racks.
+  topple(o, p, dx, dz, n = 1) {
+    if (o.t !== 'shelf') return this.toppleAny(o, p, dx, dz, n)
     const s = dx < 0 ? -1 : 1
     this.later(0.45, () => {
       const under = [...this.enemies.values()].filter((q) => q.st !== 'ko' && !q.boss && Math.hypot(q.x - o.x - s * 1.1, q.z - o.z) < 1.4)
@@ -865,6 +934,40 @@ export class Stage extends Place {
       const e = under.find((q) => q.st !== 'ko')
       if (e && o.st === 'loose') this.traps.pin(p, e, o)
       for (const q of this.objs.values()) if (q !== o && q.t === 'shelf' && q.st === 'fixed' && Math.abs(q.z - o.z) < 2 && (q.x - o.x) * s > 0 && Math.abs(q.x - o.x) < 2.2) this.comeLoose(q, p, s, 0)
+    })
+  }
+  m_dunk(p, m) {
+    this.traps.dunk(p, m.o)
+  }
+  m_pane(p, m) {
+    this.panes.hit(p, m)
+  }
+  // They fall across their thin side, away from the push. wall = the back stands at a wall: always forward,
+  // and the next ones in the row come along.
+  toppleAny(o, p, dx, dz, n) {
+    const d = OBJ[o.t]
+    const a = o.home.r + (d.size[0] < d.size[2] ? Math.PI / 2 : 0)
+    let fx = Math.sin(a)
+    let fz = Math.cos(a)
+    if (!d.wall && fx * dx + fz * dz < 0) (fx = -fx), (fz = -fz)
+    const far = d.size[1] * 0.55
+    const long = Math.max(d.size[0], d.size[2])
+    if (n === 4 && p) this.traps.combo(p, 'dominoday', o.x, o.z)
+    this.later(0.45, () => {
+      const x = o.x + fx * far
+      const z = o.z + fz * far
+      const under = [...this.enemies.values()].filter((q) => q.st !== 'ko' && !q.boss && Math.hypot(q.x - x, q.z - z) < 1.4)
+      this.blast(p, x, z, ...EFFECTS[d.fx].aoe, null, o.t)
+      this.hurtNear(x, z, 1, 12)
+      const e = under.find((q) => q.st !== 'ko')
+      if (e && o.st === 'loose') this.traps.pin(p, e, o)
+      for (const q of this.objs.values()) {
+        if (q === o || q.st !== 'fixed' || !EFFECTS[OBJ[q.t].fx]?.onLoose) continue
+        const along = (q.x - o.x) * fx + (q.z - o.z) * fz
+        const side = Math.abs((q.x - o.x) * fz - (q.z - o.z) * fx)
+        if (along > 0.2 && along < d.size[1] + 0.9 && side < long * 0.8) this.comeLoose(q, p, fx, fz, n + 1)
+        else if (d.wall && Math.abs(along) < 0.6 && side < long + 0.9) this.comeLoose(q, p, fx, fz, n + 1)
+      }
     })
   }
   // Used once against a ragdoll or in a throw.
@@ -913,9 +1016,11 @@ export class Stage extends Place {
     if (o.st === 'gone') return
     const d = OBJ[o.t]
     const fx = EFFECTS[d.fx]
+    if (p && this.M.smash && !d.piece && !p.broke?.has(o.t)) (p.broke ??= new Set()).add(o.t), this.cash(p, CASH.smash, 'SMASHED!')
     this.all('break', { o: o.id, t: d.i, x: r2(x), y: r2(y), z: r2(z), by: p?.id ?? '' })
     if (o.fill) this.traps.spill(o, x, z, p)
     this.remove(o)
+    if (d.flask) this.traps.flask(d.flask, x, z, p)
     for (const [t, n] of d.to ?? []) for (let i = 0; i < n; i++) this.spawnObj(t, x + (this.r() - 0.5) * 0.8, y, z + (this.r() - 0.5) * 0.8)
     if (!fx) return
     if (fx.drop) for (const [t, n] of fx.drop) for (let i = 0; i < n; i++) this.spawnObj(t, x + (this.r() - 0.5), y, z + (this.r() - 0.5))
@@ -934,7 +1039,10 @@ export class Stage extends Place {
         this.later(fx.fly, () => (this.all('boom', { x: r2(bx), z: r2(bz), k: 'gas' }), this.blast(p, bx, bz, ...fx.aoe, null, o.t), this.zone('fire', bx, bz, fx.zone[1], fx.zone[2], p), this.hurtNear(bx, bz, 3.4, 18)))
       } else this.all('boom', { x: r2(x), z: r2(z), k: d.fx }), this.blast(p, x, z, ...fx.aoe, null, o.t)
     }
-    if (fx.surprise) this.surprise(p, x, z)
+    if (fx.surprise === 'bag') for (let i = 0; i < 3; i++) this.spawnObj(['book', 'ruler', 'pencil', 'dodgeball', 'duster', 'milkcarton'][Math.floor(this.r() * 6)], x + this.r() - 0.5, y, z + this.r() - 0.5)
+    else if (fx.surprise) this.surprise(p, x, z)
+    if (fx.daze) this.daze(p, x, z, fx.daze)
+    if (fx.chill) for (const q of this.enemies.values()) if (q.st !== 'ko' && q.st !== 'trap' && !q.immune && !q.decoy && Math.hypot(q.x - x, q.z - z) < fx.chill) this.status(q, 'frozen', 4, p, '')
   }
   remove(o) {
     o.st = 'gone'
@@ -961,6 +1069,7 @@ export class Stage extends Place {
       if (!away) continue
       const d = OBJ[o.t]
       Object.assign(o, { x: h.x, y: h.y, z: h.z, r: h.r, st: d.fixed ? 'fixed' : 'placed', hp: d.fixed ?? 0, dur: d.dur, by: '', room: h.room })
+      if (o.st === 'fixed') this.footing(o, true)
       this.objEvent(o, { home: 1 })
     }
   }
@@ -1024,14 +1133,23 @@ export class Stage extends Place {
     e.x = p.x
     e.z = p.z
     const far = v * 0.62
-    const k = this.nav.ray(p.x, p.z, p.x + dx * far, p.z + dz * far)
+    let k = this.nav.ray(p.x, p.z, p.x + dx * far, p.z + dz * far)
+    if (this.panes.on) {
+      e.st = 'down' // let go already, or a knockout on the way out would let go again
+      const tell = (x, z) => this.all('ethrown', { id: p.id, e: e.id, x: r2(p.x), y: r2(p.y + 1.1), z: r2(p.z), vx: r2(vx), vy: r2(num(m.vy)), vz: r2(vz), land: [r2(x), r2(z)] })
+      if (v >= 3 && this.panes.flies(p, e, p.x, p.z, dx, dz, far, k, () => tell(p.x + dx * 9, p.z + dz * 9))) return
+      if (e.gripT > this.t) return (e.st = 'dazed'), (e.until = e.gripT), tell(e.x, e.z)
+      k = this.nav.ray(p.x, p.z, p.x + dx * far, p.z + dz * far) // glass that broke is no wall any more
+    }
     e.x = p.x + dx * Math.max(0.6, far * k - 0.3)
     e.z = p.z + dz * Math.max(0.6, far * k - 0.3)
     // Whoever has seen the freezer at work holds on to the door frame.
-    if (this.L.roomAt(e.x, e.z) === 'freezer' && p.room !== 'freezer' && this.r() < this.traps.chance('freezer')) (e.x = p.x + dx * 0.9), (e.z = p.z + dz * 0.9), this.all('evade', { e: e.id, k: 'frame' }), this.say(e, 'learned', 1)
+    if (this.L.lock && this.L.roomAt(e.x, e.z) === this.L.lock.room && p.room !== this.L.lock.room && this.r() < this.traps.chance('freezer')) (e.x = p.x + dx * 0.9), (e.z = p.z + dz * 0.9), this.all('evade', { e: e.id, k: 'frame' }), this.say(e, 'learned', 1)
     this.unstick(e)
     e.st = 'down'
     e.until = this.t + 2
+    const hoop = this.L.points?.hoops && v > 6 && this.traps.hoopAt(e.x, e.z, 1.5)
+    if (hoop) this.all('dunk', { x: hoop[0], z: hoop[1], by: p.id }), this.traps.combo(p, 'slamdunk', hoop[0], hoop[1]), this.status(e, 'dizzy', 3, p, '')
     this.all('ethrown', { id: p.id, e: e.id, x: r2(p.x), y: r2(p.y + 1.1), z: r2(p.z), vx: r2(vx), vy: r2(num(m.vy)), vz: r2(vz), land: [r2(e.x), r2(e.z)] })
     if (v < 3) return
     this.strike(p, e, { k: 'x', part: 'body', dmg: 16 + (k < 0.95 ? 16 : 0), force: 0, dx, dz, chain: true })
@@ -1176,7 +1294,7 @@ export class Stage extends Place {
   }
   m_back(p) {
     if (p.st !== 'out' || this.t - p.outT < PLAYER.outTime - 0.6) return
-    const s = this.L.spawn
+    const s = (this.team.normals < NORMALS && this.L.late) || this.L.spawn
     this.standUp(p, s.x + (this.r() - 0.5) * 2, s.z, maxHp(p.prof))
     p.a = s.a
   }
@@ -1269,6 +1387,8 @@ export class Stage extends Place {
       this.brain.tick(e, dt)
     }
     this.traps.tick(dt)
+    this.panes.tick()
+    if (this.tickLift(dt)) return
     this.tickShots()
     this.tickZones(dt)
     this.bossTick()
@@ -1432,6 +1552,7 @@ export class Stage extends Place {
 const KD = 6.4
 const T_regen = (p, t) => p.hp > 0 && p.hp < PLAYER.regenTo && t - p.hurtT > PLAYER.regenDelay
 const clampNear = (v, at, d) => clamp(v, at - d, at + d)
+Object.assign(Stage.prototype, LIFT_RULES)
 const STO = { placed: 0, fixed: 1, loose: 2, held: 3, fly: 4, gone: 5 }
 export const OBJ_STATES = Object.keys(STO)
 export function segDist(px, pz, ax, az, bx, bz) {

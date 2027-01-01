@@ -1,21 +1,21 @@
 // Sixteen real socket clients in one room, each with a simulated ping: they meet in the hub, go through
 // the garage doors (four groups of four, or sixteen fights alone), and come back once in between.
-//   npx tsx test/clients.mjs [seconds] [ping ms] [solo]
+//   npx tsx test/clients.mjs [seconds] [ping ms] [solo|team] [map]
 // Starts its own server on port 2599 and prints its CPU, knockouts, refused hits and traffic.
 import { spawn } from 'node:child_process'
 import { Client } from '@colyseus/sdk'
 import { CLASS, MOVES, RULES_VERSION } from '../src/shared/balance.js'
 import { HUB_BAYS } from '../src/shared/hubLayout.js'
-import { RESTAURANT } from '../src/shared/layout.js'
+import { MAP_DATA } from '../src/shared/maps/index.js'
 import { Nav } from '../src/shared/nav.js'
 import { OBJ, OBJ_IDS } from '../src/shared/objects.js'
 import { readSnapshot } from '../src/shared/stage.js'
-import { DOORS } from '../src/shared/trapdata.js'
 
 const SECONDS = Number(process.argv[2]) || 40
 const PING = Number(process.argv[3]) || 150
 const SOLO = process.argv[4] === 'solo'
-const START = { map: 'restaurant', level: 0, size: SOLO ? 1 : 4 }
+const MAP = process.argv[5] || 'restaurant'
+const START = { map: MAP, level: 0, size: SOLO ? 1 : 4 }
 const srv = spawn(process.execPath, ['--import', 'tsx', 'test/serve-cpu.ts'], { env: { ...process.env, PORT: '2599' } })
 const cpu = []
 srv.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.startsWith('CPU')).forEach((l) => cpu.push(l)))
@@ -25,7 +25,9 @@ for (let i = 0; i < 60; i++) {
   if (await fetch('http://localhost:2599/health').then((r) => r.ok).catch(() => false)) break
   await sleep(250)
 }
-const nav = new Nav(RESTAURANT)
+const [LAYOUT] = MAP_DATA[MAP].floors
+const DOORS = LAYOUT.doors
+const nav = new Nav(LAYOUT)
 const lag = () => PING / 2 + Math.random() * 20
 class Player {
   constructor(i) {
@@ -83,7 +85,7 @@ class Player {
     else if (t === 'phold' && d.id === this.id) this.hold = d.o > 0 ? OBJ_IDS[d.t] ?? 0 : 0
   }
   tick(dt, now) {
-    if (this.out || !this.id || this.place !== 'restaurant') return
+    if (this.out || !this.id || this.place !== LAYOUT.id) return
     let best = null
     let bd = 1e9
     for (const e of this.e.values()) {

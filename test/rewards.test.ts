@@ -35,11 +35,24 @@ describe("ribbons and video items", () => {
     assert.equal(calls.length, 0);
     await ribbonsJoined("u1", p);
     Object.assign(p.stats, { kos: 1, bosses: 1, strike: 5, fanKos: 3, combo: 30, teeth: 500, clears: 1, nightClears: 1 });
-    p.sets = Array(20).fill("x");
+    Object.assign(p.cleared, { "restaurant:0": 1, "restaurant:1": 1 });
+    p.sets = ["dining", "party", "stage", "kitchen", "freezer", "store", "toilets", "office"];
     await Promise.all([ribbonsCheck("u1", p), ribbonsCheck("u1", p)]);
     await ribbonsCheck("u1", p);
     assert.deepEqual(awards(), [["first-punch", "strike", "fan-club", "combo30", "dentist", "closed", "collector", "night"]]);
     ribbonsLeft("u1");
+  });
+  it("the ribbons of the Restaurant cannot be won on another map, nor moved out of reach by one", () => {
+    const p: any = newProfile(1);
+    Object.assign(p.stats, { bosses: 10, clears: 3, nightClears: 1 });
+    p.more = { bosses: 10, times: { school: 900 } };
+    Object.assign(p.cleared, { "school:0": 2, "school:1": 1 });
+    const has = (k: string) => RIBBONS.find((b) => b.key === k)!.has(p);
+    for (const k of ["biker", "closed", "collector", "night"]) assert.equal(has(k), false, k);
+    p.stats.bosses = 11;
+    p.cleared["restaurant:1"] = 1;
+    p.sets = ["dining", "party", "stage", "kitchen", "freezer", "store", "toilets", "office"];
+    for (const k of ["biker", "closed", "collector", "night"]) assert.equal(has(k), true, k);
   });
   it("a failed award or a failed first question is tried again", async () => {
     const p: any = newProfile(1);

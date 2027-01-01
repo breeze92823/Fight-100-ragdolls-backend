@@ -1,5 +1,5 @@
 // Every number of the game rules. Read by the browser and the server.
-export const RULES_VERSION = 6 // 6: traps; 2: the hub, several fights in one room; 3: doors, difficulty, saved runs; 4: classes, keys, levels; 5: one 100 for the whole fight
+export const RULES_VERSION = 7 // 7: several maps; 6: traps; 2: the hub, several fights in one room; 3: doors, difficulty, saved runs; 4: classes, keys, levels; 5: one 100 for the whole fight
 export const TICK = 1 / 15 // s per stage step
 // setup = s a leader may think, wait = s others may join, doors = s from "go" until everybody is inside
 // reconnect = s a lost connection keeps its place in a fight, reconnectHub = in the hub
@@ -83,7 +83,7 @@ export const ATTACKS = {
 }
 export const KD_FORCE = 6.2 // a stagger becomes a knockdown from this force on (weak enemies)
 
-export const CASH = { ko: 42, boss: 320, trick: 6, tooth: 1, firstUse: 15, set: 300, fullClear: 600, star: 250, noKo: 500 }
+export const CASH = { ko: 42, boss: 320, trick: 6, tooth: 1, smash: 2, firstUse: 15, set: 300, fullClear: 600, star: 250, noKo: 500 }
 export const PRICES = { knuckles: 600, recharge: 150, swap: 50, blackhole: 900, nuke: 1500, freezeray: 7500, spikedclub: 12000, flamethrower: 18000 }
 export const KNUCKLES_KOS = 50
 export const POWERS = {

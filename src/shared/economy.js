@@ -12,6 +12,7 @@ import { COMBOS, TACTICS, UPGRADES } from './trapdata.js'
 export const DAY = 86_400_000
 export const BOSS_COUNT = 10
 export const NORMALS = 90
+const HOME = 'restaurant' // the first map: old saves and records belong to it
 
 // --- Catalogue ---------------------------------------------------------------------------------------
 export const WEAPONS = {
@@ -71,6 +72,15 @@ export const CHALLENGES = [
   { id: 'hot6', text: 'Splash 6 ragdolls with hot water or oil', ev: 'trap:hot', n: 6, cash: 120 },
   { id: 'combo5', text: 'Make 5 trap combos', ev: 'combo', n: 5, cash: 130 },
   { id: 'machine5', text: 'Hit 5 ragdolls with machines', ev: 'trap:machine', n: 5, cash: 120 },
+  // New goals always go at the end. Each is passed over on maps without these things.
+  { id: 'class6', text: '6 knockouts with classroom things', ev: 'koSet:class', n: 6, cash: 110 },
+  { id: 'sports6', text: '6 knockouts with sports things', ev: 'koSet:sports', n: 6, cash: 110 },
+  { id: 'lab4', text: '4 knockouts with lab things', ev: 'koSet:lab', n: 4, cash: 120 },
+  { id: 'desk6', text: '6 knockouts with office supplies', ev: 'koSet:desk', n: 6, cash: 110 },
+  { id: 'tech5', text: '5 knockouts with computer parts', ev: 'koSet:tech', n: 5, cash: 120 },
+  { id: 'hotel5', text: '5 knockouts with hotel things', ev: 'koSet:hotel', n: 5, cash: 110 },
+  { id: 'rich4', text: '4 knockouts with expensive things', ev: 'koSet:penthouse', n: 4, cash: 130 },
+  { id: 'canteen5', text: '5 knockouts with canteen things', ev: 'koSet:canteen', n: 5, cash: 110 },
 ]
 const DAILY_POOL = [
   { ev: 'ko', n: 60, text: 'Knock out 60 ragdolls', cash: 320 }, { ev: 'teeth', n: 80, text: 'Knock out 80 teeth', cash: 320 }, { ev: 'throwKo', n: 20, text: '20 knockouts by throwing', cash: 360 },
@@ -131,6 +141,10 @@ export function readProfile(raw, now = Date.now()) {
     if (all > 0) p.cleared[runKey('restaurant', 0)] = Math.max(1, all - n)
     if (n > 0) p.cleared[runKey('restaurant', 1)] = n
   }
+  if (raw.more && typeof raw.more === 'object') {
+    const times = Object.fromEntries(MAPS.filter((m) => m.id !== HOME && num(raw.more.times?.[m.id]) > 0).map((m) => [m.id, Math.floor(num(raw.more.times[m.id]))]))
+    p.more = { bosses: Math.floor(num(raw.more.bosses)), times }
+  }
   if (raw.video && typeof raw.video === 'object') for (const [k, v] of Object.entries(raw.video).slice(0, 20)) if (/^[a-z0-9-]{1,32}$/.test(k)) p.video[k] = Math.floor(num(v, 0, 99))
   // Levels came later: older saves get the XP their knockouts would have given.
   p.xp = Number.isFinite(raw.xp) ? Math.floor(num(raw.xp)) : Math.floor(p.stats.kos * XP.ko + p.stats.bosses * (XP.boss - XP.ko) + p.stats.clears * XP.clear)
@@ -177,6 +191,24 @@ export function welcomeKey(p) {
 // How others see what was bought here
 export const lookOf = (p) => ({ ...p.eq, cls: p.cls })
 export const challenge = (p) => CHALLENGES[p.chal.i % CHALLENGES.length]
+// A goal this map has nothing for is passed over, for free. The list goes round, so it comes back.
+// can(ev) = can this be done here?
+export function passGoals(p, can) {
+  let n = 0
+  while (n < CHALLENGES.length && !can(challenge(p).ev)) (p.chal = { i: p.chal.i + 1, n: 0, kinds: [] }), n++
+  return n > 0
+}
+// What is counted for the other maps only. Everything in stats goes over all maps, except stats.fastest,
+// which is the Restaurant's. Made when first needed: a save without other maps never has it.
+export const moreOf = (p) => (p.more ??= { bosses: 0, times: {} })
+export const bestTime = (p, map) => (map === HOME ? p.stats.fastest : p.more?.times[map] ?? 0)
+export function newTime(p, map, t) {
+  const was = bestTime(p, map)
+  if (was && t >= was) return
+  if (map === HOME) p.stats.fastest = Math.round(t)
+  else moreOf(p).times[map] = Math.round(t)
+}
+export const clearsOf = (p, map) => LEVELS.reduce((n, _, i) => n + (p.cleared[runKey(map, i)] ?? 0), 0)
 // Counts something that happened. Returns finished goals: [{ kind: 'chal' | 'day', text, cash }]
 export function progress(p, ev, n = 1, day = 0, kind = '') {
   const done = []

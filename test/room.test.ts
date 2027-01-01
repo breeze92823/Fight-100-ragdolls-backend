@@ -283,6 +283,33 @@ describe("game room", function () {
     assert.deepEqual([me(r, b).prof.run.normals, me(r, b).prof.run.kos, r.venue.seats.size], [89, 1, 1]);
   });
 
+  it("the Tower: a team rides up, also somebody whose line dropped and somebody who comes late", async () => {
+    __setPlayersForTest(fakePlayers());
+    const r = await room();
+    const a = await enter(r, "", {}, true);
+    const b = await enter(r, "token-u9", {}, true);
+    await until(() => r.venue.seats.size === 2);
+    r.venue.begin([...r.venue.seats.values()], "tower", 0, 6);
+    await until(() => b.got("world").some((w: any) => w.place === "tower1"));
+    const s = fight(r);
+    b.reconnection && (b.reconnection.enabled = false);
+    b.connection.close(4010);
+    await until(() => r.venue.player(b.sessionId)?.away);
+    s.setCount(75, 2);
+    await until(() => a.got("lift").some((l: any) => l.open));
+    Object.assign(me(r, a), { x: -16.8, z: 0, safe: 1e9 });
+    await until(() => a.got("ride").length === 1);
+    await until(() => a.got("world").some((w: any) => w.place === "tower2"));
+    assert.equal(s.floor, 1);
+    const back = await enter(r, "token-u9", {}, true);
+    await until(() => back.got("world").length);
+    assert.equal(back.got("world")[0].place, "tower2");
+    const late = await enter(r);
+    assert.equal(late.got("world")[1].place, "tower2");
+    assert.equal(me(r, late).room, "lift");
+    assert.deepEqual([me(r, a), me(r, back), me(r, late)].map((p: any) => p.prof.run.normals + 10 - p.prof.run.boss), [83, 83, 83]);
+  });
+
   it("a crate, a key and a pack are paid once and saved, also with double taps and a lost line", async () => {
     const db = fakePlayers([{ _id: "u5", profile: { ...newProfile(1), cash: 11500, earned: 11500, keys: 1, welcome: 1 } }]);
     __setPlayersForTest(db);

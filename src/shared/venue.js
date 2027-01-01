@@ -5,12 +5,10 @@ import { ROOM } from './balance.js'
 import { newRun, unlocked, welcomeKey } from './economy.js'
 import { Hub } from './hub.js'
 import { HUB_BAYS } from './hubLayout.js'
-import { RESTAURANT } from './layout.js'
+import { MAP_DATA } from './maps/index.js'
 import { mapReady, SIZES } from './maps.js'
 import { newKeep } from './place.js'
 import { Stage } from './stage.js'
-
-const LAYOUTS = { restaurant: RESTAURANT }
 
 // A garage door: free -> setup (its leader chooses) -> open (others walk in) -> doors (closing) -> free
 const freeBay = (i) => ({ i, st: 'free', who: [], map: '', level: 0, size: 0, until: 0 })
@@ -49,7 +47,7 @@ export class Venue {
   join(id, { uid = '', name = 'Player', look = null, profile, friends = [] }, at = null) {
     const seat = { id, uid, name, look, friends, prof: profile, keep: newKeep(), place: null, w: 0 }
     this.seats.set(id, seat)
-    if (this.opts.only) at = [...this.fights][0] ?? this.open(this.opts.only, 'restaurant', 0, ROOM.maxClients)
+    if (this.opts.only) at = [...this.fights][0] ?? this.open(this.opts.only, this.opts.only.id, 0, ROOM.maxClients)
     else if (at?.players && at !== this.hub) this.fights.add(at)
     this.put(seat, at ?? this.hub, true)
     return seat
@@ -112,7 +110,7 @@ export class Venue {
   // { map, level, size }: alone at once, otherwise the door opens for others.
   start(seat, m) {
     const { map, level, size } = m
-    if (!mapReady(map) || !LAYOUTS[map] || !Number.isInteger(level) || !SIZES.includes(size)) return this.no(seat, 'unknown', 'start')
+    if (!mapReady(map) || !MAP_DATA[map] || !Number.isInteger(level) || !SIZES.includes(size)) return this.no(seat, 'unknown', 'start')
     if (!unlocked(seat.prof, map, level)) return this.no(seat, 'locked', 'start')
     if (size === 1) {
       this.quitBay(seat.id)
@@ -177,7 +175,7 @@ export class Venue {
 
   // --- Fights ----------------------------------------------------------------------------------------
   begin(seats, map, level, max) {
-    const s = this.open(LAYOUTS[map], map, level, max)
+    const s = this.open(MAP_DATA[map], map, level, max)
     for (const seat of seats) this.enter(seat, s)
     return s
   }
@@ -208,9 +206,9 @@ export class Venue {
     this.tellBays()
   }
   // max = players this fight may hold, lv = its level of difficulty
-  open(layout, map, level, max) {
+  open(data, map, level, max) {
     const { reward, launch, now, seed } = this.opts
-    const s = new Stage(layout, { send: this.io.send, save: this.io.save, onKo: this.io.onKo, onClear: this.io.onClear }, { reward, launch, now, seed })
+    const s = new Stage(data, { send: this.io.send, save: this.io.save, onKo: this.io.onKo, onClear: this.io.onClear }, { reward, launch, now, seed })
     Object.assign(s, { fid: this.nextFight++, map, lv: level, max })
     this.fights.add(s)
     return s

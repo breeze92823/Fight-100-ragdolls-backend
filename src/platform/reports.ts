@@ -1,7 +1,7 @@
 // What the server tells Bloxity about players: leaderboards, profile stats, Game Ribbons and video
 // items. All numbers come from the profiles this server owns, never from a client message.
 import { env, hosted, report, untilDone } from "./boxity.js";
-import { SETS } from "../shared/objects.js";
+import { clearsOf } from "../shared/economy.js";
 
 type Profile = any;
 const legion = (uid: string) => `legion_${uid}`;
@@ -84,16 +84,18 @@ export async function flushReports() {
 
 // --- Game Ribbons -----------------------------------------------------------------------------------------
 const ribbon = (key: string, name: string, description: string, icon: string, rarity: string, has: (p: Profile) => boolean) => ({ key, name, description, icon, rarity, has });
+// These ribbons are about the Restaurant and stay that way: new maps must not make them easier or harder.
+const PAGES = ["dining", "party", "stage", "kitchen", "freezer", "store", "toilets", "office"];
 export const RIBBONS = [
   ribbon("first-punch", "First Punch", "Knock out your first ragdoll.", "👊", "common", (p) => p.stats.kos >= 1),
-  ribbon("biker", "Road Closed", "Beat The Biker.", "🏍️", "common", (p) => p.stats.bosses >= 1),
+  ribbon("biker", "Road Closed", "Beat The Biker.", "🏍️", "common", (p) => p.stats.bosses - (p.more?.bosses ?? 0) >= 1),
   ribbon("strike", "Strike", "Hit 5 ragdolls with one throw.", "🎳", "uncommon", (p) => p.stats.strike >= 5),
   ribbon("fan-club", "Fan Club", "Knock out 3 ragdolls with ceiling fans.", "🌀", "uncommon", (p) => p.stats.fanKos >= 3),
   ribbon("combo30", "Hands Full", "Reach a combo of 30.", "🔥", "rare", (p) => p.stats.combo >= 30),
   ribbon("dentist", "Dentist", "Knock out 500 teeth.", "🦷", "rare", (p) => p.stats.teeth >= 500),
-  ribbon("closed", "Closed for Business", "Clear the whole restaurant.", "🍽️", "epic", (p) => p.stats.clears >= 1),
-  ribbon("collector", "Tools of the Trade", "Complete every page of the object book.", "📖", "epic", (p) => p.sets.length >= Object.keys(SETS).length),
-  ribbon("night", "Night Manager", "Clear the Night Shift.", "🌙", "legendary", (p) => p.stats.nightClears >= 1),
+  ribbon("closed", "Closed for Business", "Clear the whole restaurant.", "🍽️", "epic", (p) => clearsOf(p, "restaurant") >= 1),
+  ribbon("collector", "Tools of the Trade", "Complete every page of the object book.", "📖", "epic", (p) => PAGES.every((s) => p.sets.includes(s))),
+  ribbon("night", "Night Manager", "Clear the Night Shift.", "🌙", "legendary", (p) => (p.cleared["restaurant:1"] ?? 0) >= 1),
 ];
 const owned = new Map<string, Set<string>>();
 const asked = new Map<string, number>(); // when we last asked what somebody owns

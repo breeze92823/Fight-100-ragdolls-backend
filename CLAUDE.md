@@ -3,7 +3,7 @@
 Colyseus + MongoDB (TypeScript, ESM, Node 22+). The client is `../Fight-100-ragdolls` (its own git repo). Rules: `../GAME_SPEC.md`; state of the work: `../PROGRESS.md`.
 
 ## Commands
-`npm start` (tsx watch, port 2567) · `npm run build` · `npm test` (mocha, in-memory database, mocked platform) · `npx tsx test/load.mjs 120` (rules load with 16 automatic players) · `npx tsx test/clients.mjs` (16 real socket clients). `/health` is for Legion; `/monitor` and the playground are dev only.
+`npm start` (tsx watch, port 2567) · `npm run build` · `npm test` (mocha, in-memory database, mocked platform) · `npx tsx test/load.mjs 120` (rules load with 16 automatic players) · `npx tsx test/clients.mjs 40 150 solo tower` (16 real socket clients; seconds, ping, solo or team, map). `/health` is for Legion; `/monitor` and the playground are dev only.
 
 ## The server owns the truth
 - `src/shared/` is a **copy** of the client's rules. Never edit it here: edit the client's and run `npm run sync:shared` there (a test compares the hash).
